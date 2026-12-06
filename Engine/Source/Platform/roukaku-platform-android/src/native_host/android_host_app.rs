@@ -70,79 +70,14 @@ impl ApplicationHandler for AndroidHostApp {
         let Some(window) = self.window_ids.get(&window_id).copied() else {
             return;
         };
-        let kind = match event {
-            WindowEvent::Focused(focused) => {
-                Some(PlatformEventKind::WindowFocused { window, focused })
-            }
-            WindowEvent::CloseRequested => Some(PlatformEventKind::WindowClosed { window }),
-            WindowEvent::Resized(size) => {
-                self.windows
-                    .get(window)
-                    .ok()
-                    .map(|native| PlatformEventKind::WindowResized {
-                        window,
-                        width: size.width,
-                        height: size.height,
-                        scale_factor: native.scale_factor(),
-                    })
-            }
-            WindowEvent::KeyboardInput { event, .. } => Some(PlatformEventKind::Keyboard {
-                window,
-                physical_key: match event.physical_key {
-                    winit::keyboard::PhysicalKey::Code(code) => format!("{code:?}"),
-                    winit::keyboard::PhysicalKey::Unidentified(code) => format!("{code:?}"),
-                },
-                logical_key: match event.logical_key {
-                    winit::keyboard::Key::Named(key) => Some(format!("{key:?}")),
-                    winit::keyboard::Key::Character(text) => Some(text.to_string()),
-                    winit::keyboard::Key::Dead(_) | winit::keyboard::Key::Unidentified(_) => None,
-                },
-                state: input_state(event.state),
-                repeat: event.repeat,
-            }),
-            WindowEvent::Ime(Ime::Preedit(text, cursor)) => Some(PlatformEventKind::ImePreedit {
-                window,
-                text,
-                cursor,
-            }),
-            WindowEvent::Ime(Ime::Commit(text)) => {
-                Some(PlatformEventKind::ImeCommit { window, text })
-            }
-            WindowEvent::CursorMoved { position, .. } => Some(PlatformEventKind::PointerMoved {
-                window,
-                x: position.x,
-                y: position.y,
-            }),
-            WindowEvent::MouseInput { state, button, .. } => {
-                Some(PlatformEventKind::PointerButton {
-                    window,
-                    button: pointer_button(button),
-                    state: input_state(state),
-                })
-            }
-            WindowEvent::MouseWheel { delta, .. } => {
-                let (delta_x, delta_y) = match delta {
-                    MouseScrollDelta::LineDelta(x, y) => (x, y),
-                    MouseScrollDelta::PixelDelta(position) => {
-                        (position.x as f32, position.y as f32)
-                    }
-                };
-                Some(PlatformEventKind::MouseWheel {
-                    window,
-                    delta_x,
-                    delta_y,
-                })
-            }
-            WindowEvent::Touch(touch) => Some(PlatformEventKind::Touch {
-                window,
-                id: touch.id,
-                x: touch.location.x,
-                y: touch.location.y,
-                phase: touch_phase(touch.phase),
-            }),
-            _ => None,
-        };
-        if let Some(kind) = kind {
+        let scale_factor = self
+            .windows
+            .get(window)
+            .ok()
+            .map(|native| native.scale_factor());
+        if let Some(kind) =
+            roukaku_platform_common::winit_host::translate_window_event(window, scale_factor, event)
+        {
             self.emit(kind);
         }
     }
@@ -221,46 +156,7 @@ impl ApplicationHandler for AndroidHostApp {
     }
 }
 
-pub(super) fn capture_surface(surface: &mut SurfaceCore) -> Result<CapturedFrame, PlatformError> {
-    let readback = surface.begin_capture()?;
-    let (mapped_tx, mapped_rx) = std_mpsc::sync_channel(1);
-    readback.map_async(move |result| {
-        let _ = mapped_tx.send(result);
-    });
-    surface.poll(wgpu::PollType::wait_indefinitely())?;
-    mapped_rx
-        .recv()
-        .map_err(|_| host_error("surface.capture", "GPU readback callback was lost"))?
-        .map_err(|_| host_error("surface.capture", "GPU readback mapping failed"))?;
-    readback.finish()
-}
-
-pub(super) fn input_state(state: ElementState) -> InputState {
-    match state {
-        ElementState::Pressed => InputState::Pressed,
-        ElementState::Released => InputState::Released,
-    }
-}
-
-pub(super) fn pointer_button(button: MouseButton) -> PointerButton {
-    match button {
-        MouseButton::Left => PointerButton::Primary,
-        MouseButton::Right => PointerButton::Secondary,
-        MouseButton::Middle => PointerButton::Middle,
-        MouseButton::Back => PointerButton::Back,
-        MouseButton::Forward => PointerButton::Forward,
-        MouseButton::Other(value) => PointerButton::Other(value),
-    }
-}
-
-pub(super) fn touch_phase(phase: WinitTouchPhase) -> TouchPhase {
-    match phase {
-        WinitTouchPhase::Started => TouchPhase::Started,
-        WinitTouchPhase::Moved => TouchPhase::Moved,
-        WinitTouchPhase::Ended => TouchPhase::Ended,
-        WinitTouchPhase::Cancelled => TouchPhase::Cancelled,
-    }
-}
+pub(super) use roukaku_platform_common::winit_host::capture_wgpu_surface as capture_surface;
 
 pub(super) fn host_error(operation: &'static str, message: &'static str) -> PlatformError {
     PlatformError::new(PlatformErrorCode::InvalidState, operation, message)

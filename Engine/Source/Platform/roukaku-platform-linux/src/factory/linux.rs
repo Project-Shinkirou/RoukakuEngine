@@ -10,18 +10,17 @@ use std::{
         mpsc as std_mpsc,
     },
     thread,
-    time::Duration,
 };
 
 use crate::decode::DecodeSession;
 
 use roukaku_platform::{
-    AudioDeviceFormat, AudioOutputHandle, AudioOutputRequest, AudioWakeRegistration, CapturedFrame,
-    DecodeSessionHandle, HostCommand, HostLaunchProfile, InputState, OpenedAudioOutput,
+    AudioDeviceFormat, AudioOutputHandle, AudioOutputRequest, AudioWakeRegistration,
+    DecodeSessionHandle, HostCommand, HostLaunchProfile, OpenedAudioOutput,
     PackageSourceHandle, PackageSourceRequest, PlatformBackendChannels,
     PlatformCommandWakeRegistration, PlatformError, PlatformErrorCode, PlatformEvent,
-    PlatformEventKind, PlatformHostProfile, PlatformHostSession, PointerButton,
-    SaveTransactionHandle, SurfaceHandle, TouchPhase, WindowHandle, host_channel_with_command_wake,
+    PlatformEventKind, PlatformHostProfile, PlatformHostSession,
+    SaveTransactionHandle, SurfaceHandle, WindowHandle, host_channel_with_command_wake,
 };
 
 use roukaku_platform_common::{
@@ -29,16 +28,11 @@ use roukaku_platform_common::{
     VerifiedPackageCache,
 };
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-
 use tokio::sync::oneshot;
 
 use winit::{
     application::ApplicationHandler,
-    event::{
-        ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase as WinitTouchPhase,
-        WindowEvent,
-    },
+    event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     platform::wayland::EventLoopBuilderExtWayland,
     window::{Window, WindowAttributes, WindowId},

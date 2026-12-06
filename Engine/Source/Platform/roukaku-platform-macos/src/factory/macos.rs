@@ -16,12 +16,12 @@ use crate::accessibility::MacosAccessibilityBridge;
 use roukaku_media::{DecodeOutput as MediaDecodeOutput, DecodeProvider};
 
 use roukaku_platform::{
-    AudioDeviceFormat, AudioOutputHandle, AudioOutputRequest, AudioWakeRegistration, CapturedFrame,
-    DecodeKind, DecodeOutput, DecodeSessionHandle, HostCommand, HostLaunchProfile, InputState,
+    AudioDeviceFormat, AudioOutputHandle, AudioOutputRequest, AudioWakeRegistration,
+    DecodeKind, DecodeOutput, DecodeSessionHandle, HostCommand, HostLaunchProfile,
     OpenedAudioOutput, PackageSourceHandle, PackageSourceRequest, PlatformBackendChannels,
     PlatformCommandWakeRegistration, PlatformDecodeRequest, PlatformError, PlatformErrorCode,
-    PlatformEvent, PlatformEventKind, PlatformHostProfile, PlatformHostSession, PointerButton,
-    SaveTransactionHandle, SurfaceHandle, TouchPhase, WindowHandle, host_channel_with_command_wake,
+    PlatformEvent, PlatformEventKind, PlatformHostProfile, PlatformHostSession,
+    SaveTransactionHandle, SurfaceHandle, WindowHandle, host_channel_with_command_wake,
 };
 
 use roukaku_platform_common::{
@@ -29,18 +29,13 @@ use roukaku_platform_common::{
     VerifiedPackageCache,
 };
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-
 use tokio::sync::oneshot;
 
 #[cfg(target_os = "macos")]
 use winit::platform::pump_events::EventLoopExtPumpEvents;
 use winit::{
     application::ApplicationHandler,
-    event::{
-        ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase as WinitTouchPhase,
-        WindowEvent,
-    },
+    event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     window::{Window, WindowAttributes, WindowId},
 };

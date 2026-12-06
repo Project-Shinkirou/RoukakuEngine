@@ -33,56 +33,47 @@ impl WgpuPresentationCore {
             .map_err(|_| unavailable("surface.capture", "GPU readback poll failed"))
     }
 
-    pub(super) fn present_texture(
+    pub(super) fn acquire_surface_texture(
         &self,
-        texture: &wgpu::Texture,
         operation: &'static str,
-    ) -> Result<(), PlatformError> {
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("roukaku-platform-text-frame-bind-group"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-            ],
-        });
+    ) -> Result<Option<wgpu::SurfaceTexture>, PlatformError> {
         let Some(surface) = self.surface.as_ref() else {
-            return Ok(());
+            return Ok(None);
         };
-        let output = match surface.get_current_texture() {
+        match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(value)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(value) => value,
+            | wgpu::CurrentSurfaceTexture::Suboptimal(value) => Ok(Some(value)),
             wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
-                return Err(PlatformError::new(
+                Err(PlatformError::new(
                     PlatformErrorCode::ContextLost,
                     operation,
                     "wgpu surface was lost",
-                ));
+                ))
             }
             wgpu::CurrentSurfaceTexture::Timeout
             | wgpu::CurrentSurfaceTexture::Occluded
             | wgpu::CurrentSurfaceTexture::Validation => {
-                return Err(unavailable(operation, "surface frame acquisition failed"));
+                Err(unavailable(operation, "surface frame acquisition failed"))
             }
-        };
+        }
+    }
+
+    pub(super) fn submit_present_bind_group(
+        &self,
+        output: wgpu::SurfaceTexture,
+        bind_group: &wgpu::BindGroup,
+    ) {
         let output_view = output
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("roukaku-platform-text-frame-encoder"),
+                label: Some("roukaku-platform-frame-encoder"),
             });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("roukaku-platform-text-frame-pass"),
+                label: Some("roukaku-platform-frame-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &output_view,
                     resolve_target: None,
@@ -98,11 +89,21 @@ impl WgpuPresentationCore {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &bind_group, &[]);
+            pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
         self.queue.submit([encoder.finish()]);
         self.queue.present(output);
+    }
+
+    pub(super) fn present_bind_group(
+        &self,
+        bind_group: &wgpu::BindGroup,
+        operation: &'static str,
+    ) -> Result<(), PlatformError> {
+        if let Some(output) = self.acquire_surface_texture(operation)? {
+            self.submit_present_bind_group(output, bind_group);
+        }
         Ok(())
     }
 }
@@ -179,6 +180,51 @@ pub(crate) fn install_device_lost_callback(device: &wgpu::Device, lost: Arc<Atom
     });
 }
 
+pub(super) fn create_frame_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    texture: &wgpu::Texture,
+) -> wgpu::BindGroup {
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("roukaku-platform-frame-bind-group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+pub(super) fn write_frame_pixels(queue: &wgpu::Queue, texture: &wgpu::Texture, frame: &RgbaFrame) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &frame.rgba8,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(frame.width * 4),
+            rows_per_image: Some(frame.height),
+        },
+        wgpu::Extent3d {
+            width: frame.width,
+            height: frame.height,
+            depth_or_array_layers: 1,
+        },
+    );
+}
+
 pub(super) fn upload_frame(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -200,25 +246,7 @@ pub(super) fn upload_frame(
             | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        &frame.rgba8,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(frame.width * 4),
-            rows_per_image: Some(frame.height),
-        },
-        wgpu::Extent3d {
-            width: frame.width,
-            height: frame.height,
-            depth_or_array_layers: 1,
-        },
-    );
+    write_frame_pixels(queue, &texture, frame);
     texture
 }
 

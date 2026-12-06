@@ -61,38 +61,12 @@ impl MacosHostApp {
                         .surfaces
                         .get_mut(surface)
                         .and_then(|surface| surface.present(frame));
-                    if result
-                        .as_ref()
-                        .is_err_and(|error| error.code == PlatformErrorCode::ContextLost)
-                    {
-                        let recovered = self
-                            .surfaces
-                            .get_mut(surface)
-                            .and_then(|surface| surface.reconfigure_after_loss())
-                            .is_ok();
-                        for event in roukaku_platform_common::wgpu_recovery_events(
-                            "wgpu_hardware",
-                            recovered,
-                        ) {
-                            self.emit(event);
-                        }
-                    } else if result
-                        .as_ref()
-                        .is_err_and(|error| error.code == PlatformErrorCode::DeviceLost)
-                    {
-                        let recovered = self
-                            .surfaces
-                            .get_mut(surface)
-                            .and_then(|surface| {
-                                pollster::block_on(surface.recover_device()).map(|_| ())
-                            })
-                            .is_ok();
-                        for event in roukaku_platform_common::wgpu_device_recovery_events(
-                            "wgpu_hardware",
-                            recovered,
-                        ) {
-                            self.emit(event);
-                        }
+                    for event in roukaku_platform_common::winit_host::recover_surface_present_error(
+                        &mut self.surfaces,
+                        surface,
+                        &result,
+                    ) {
+                        self.emit(event);
                     }
                     let _ = reply.send(result);
                 }
@@ -126,38 +100,12 @@ impl MacosHostApp {
                             })?
                             .update(semantics)
                     });
-                    if result
-                        .as_ref()
-                        .is_err_and(|error| error.code == PlatformErrorCode::ContextLost)
-                    {
-                        let recovered = self
-                            .surfaces
-                            .get_mut(surface)
-                            .and_then(|surface| surface.reconfigure_after_loss())
-                            .is_ok();
-                        for event in roukaku_platform_common::wgpu_recovery_events(
-                            "wgpu_hardware",
-                            recovered,
-                        ) {
-                            self.emit(event);
-                        }
-                    } else if result
-                        .as_ref()
-                        .is_err_and(|error| error.code == PlatformErrorCode::DeviceLost)
-                    {
-                        let recovered = self
-                            .surfaces
-                            .get_mut(surface)
-                            .and_then(|surface| {
-                                pollster::block_on(surface.recover_device()).map(|_| ())
-                            })
-                            .is_ok();
-                        for event in roukaku_platform_common::wgpu_device_recovery_events(
-                            "wgpu_hardware",
-                            recovered,
-                        ) {
-                            self.emit(event);
-                        }
+                    for event in roukaku_platform_common::winit_host::recover_surface_present_error(
+                        &mut self.surfaces,
+                        surface,
+                        &result,
+                    ) {
+                        self.emit(event);
                     }
                     let _ = reply.send(result);
                 }

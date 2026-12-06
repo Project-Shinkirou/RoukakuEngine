@@ -7,6 +7,11 @@ version.workspace = true
 [features]
 default = []
 platform-test-driver = []
+cpal-audio = ["dep:cpal"]
+winit-host = ["dep:winit", "dep:pollster"]
+gilrs-gamepad = ["dep:gilrs"]
+accesskit-support = ["dep:accesskit", "dep:roukaku-ui-core"]
+accesskit-winit-host = ["accesskit-support", "winit-host", "dep:accesskit_winit"]
 
 [dependencies]
 base16ct.workspace = true
@@ -14,6 +19,13 @@ roukaku-core = { path = "../../Runtime/roukaku-core" }
 roukaku-media-core = { path = "../../Runtime/roukaku-media-core" }
 roukaku-observability = { path = "../../Developer/roukaku-observability" }
 roukaku-platform = { path = "../roukaku-platform" }
+roukaku-ui-core = { path = "../../Runtime/roukaku-ui-core", optional = true }
+accesskit = { workspace = true, optional = true }
+accesskit_winit = { workspace = true, optional = true, features = ["rwh_06"] }
+cpal = { workspace = true, optional = true }
+gilrs = { workspace = true, optional = true, features = ["wgi"] }
+pollster = { workspace = true, optional = true }
+winit = { workspace = true, optional = true, features = ["rwh_06"] }
 tempfile.workspace = true
 tracing.workspace = true
 rtrb.workspace = true

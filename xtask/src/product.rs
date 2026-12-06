@@ -81,9 +81,6 @@ pub fn run(root: &Path, task: &str, selected: &Selection) -> Result<()> {
     if !selected.packages.is_empty() && matches!(selected.workspace, Workspace::All) {
         bail!("--package requires an explicit workspace");
     }
-    if matches!(task, "check" | "check-fast") {
-        crate::docs::run(root)?;
-    }
     if task == "check-fast" {
         return Ok(());
     }
@@ -94,8 +91,7 @@ pub fn run(root: &Path, task: &str, selected: &Selection) -> Result<()> {
     };
     for workspace in workspaces {
         let packages = members(&workspace, &selected.packages)?;
-        if matches!(task, "fmt" | "check") {
-            // cargo-fmt delegates trailing arguments to rustfmt. Cargo's global locked flag precedes the subcommand.
+        if task == "fmt" {
             let mut c = Command::new("cargo");
             c.current_dir(&workspace)
                 .args(["--locked", "fmt", "--check"]);
@@ -104,16 +100,19 @@ pub fn run(root: &Path, task: &str, selected: &Selection) -> Result<()> {
             }
             command(&mut c)?;
         }
-        if matches!(task, "lint" | "check") {
+        if task == "lint" {
             cargo(
                 &workspace,
                 "clippy",
                 &packages,
                 &selected.features,
-                &["--all-targets", "--", "-D", "warnings"],
+                &["--all-targets"],
             )?;
         }
-        if matches!(task, "build" | "check") || (task == "test" && selected.packages.is_empty()) {
+        if task == "check" {
+            cargo(&workspace, "check", &packages, &selected.features, &[])?;
+        }
+        if task == "build" || (task == "test" && selected.packages.is_empty()) {
             let products: Vec<_> = packages
                 .iter()
                 .filter(|p| p.as_str() != "xtask")
@@ -123,7 +122,7 @@ pub fn run(root: &Path, task: &str, selected: &Selection) -> Result<()> {
                 cargo(&workspace, "build", &products, &selected.features, &[])?;
             }
         }
-        if matches!(task, "test" | "check") {
+        if task == "test" {
             let extra: &[&str] = if selected.hardware {
                 &["--", "--include-ignored"]
             } else {

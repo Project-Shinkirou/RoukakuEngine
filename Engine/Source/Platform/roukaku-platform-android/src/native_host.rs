@@ -9,12 +9,12 @@ use android_activity::AndroidApp;
 use roukaku_core::Hash256;
 
 use roukaku_platform::{
-    AudioOutputHandle, CapturedFrame, DecodeSessionHandle, HostCommand, HostLaunchProfile,
-    InputState, MemoryPressureLevel, OpenedAudioOutput, PackageCachePolicy, PackageSourceHandle,
+    AudioOutputHandle, DecodeSessionHandle, HostCommand, HostLaunchProfile,
+    MemoryPressureLevel, OpenedAudioOutput, PackageCachePolicy, PackageSourceHandle,
     PackageSourcePolicy, PackageSourceRequest, PlatformBackendChannels,
     PlatformCommandWakeRegistration, PlatformError, PlatformErrorCode, PlatformEvent,
-    PlatformEventKind, PlatformHostSession, PointerButton, SaveTransactionHandle, SurfaceHandle,
-    TouchPhase, WindowHandle, host_channel_with_command_wake,
+    PlatformEventKind, PlatformHostSession, SaveTransactionHandle, SurfaceHandle,
+    WindowHandle, host_channel_with_command_wake,
 };
 
 use roukaku_platform_common::{
@@ -23,10 +23,7 @@ use roukaku_platform_common::{
 
 use winit::{
     application::ApplicationHandler,
-    event::{
-        ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase as WinitTouchPhase,
-        WindowEvent,
-    },
+    event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow},
     window::{Window, WindowAttributes, WindowId},
 };

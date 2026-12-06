@@ -26,6 +26,7 @@ tokio.workspace = true
 wgpu.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
+roukaku-platform-common = { path = "../roukaku-platform-common", features = ["winit-host", "accesskit-support"] }
 winit = { workspace = true, features = ["android-game-activity", "rwh_06"] }
 accesskit.workspace = true
 accesskit_android.workspace = true

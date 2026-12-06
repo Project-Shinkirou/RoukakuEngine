@@ -1,16 +1,6 @@
 use super::*;
 
-pub(super) enum AudioStream {
-    Device(cpal::Stream),
-    TestNull(roukaku_platform_common::NullAudioDevice),
-}
-
-pub(super) struct AudioResource {
-    pub(super) stream: AudioStream,
-    #[cfg(feature = "platform-test-driver")]
-    pub(super) stream_error: Arc<AtomicBool>,
-    pub(super) paused: bool,
-}
+pub(super) struct AudioResource(roukaku_platform_common::cpal_audio::CpalAudioStream);
 
 impl AudioResource {
     pub(super) fn new(
@@ -25,236 +15,28 @@ impl AudioResource {
         ),
         PlatformError,
     > {
-        if request.sample_rate == 0
-            || request.channels == 0
-            || request.max_buffered_frames == 0
-            || request.chunk_frames == 0
-        {
-            return Err(PlatformError::new(
-                PlatformErrorCode::InvalidState,
-                "audio.open",
-                "audio output format and queue capacity must be non-zero",
-            ));
-        }
-        if test_null_audio {
-            let format = AudioDeviceFormat {
-                sample_rate: request.sample_rate,
-                channels: request.channels,
-            };
-            let paused = request.start_paused;
-            let (stream, producer) =
-                roukaku_platform_common::NullAudioDevice::open(request, audio_wake)?;
-            return Ok((
-                Self {
-                    stream: AudioStream::TestNull(stream),
-                    #[cfg(feature = "platform-test-driver")]
-                    stream_error: Arc::new(AtomicBool::new(false)),
-                    paused,
-                },
-                producer,
-                format,
-            ));
-        }
-        let host = cpal::default_host();
-        let device = host.default_output_device().ok_or_else(|| {
-            host_error("audio.open", "WASAPI default output device is unavailable")
-        })?;
-        let requested_rate = request.sample_rate;
-        let supported = device
-            .supported_output_configs()
-            .map_err(|_| host_error("audio.open", "WASAPI output format enumeration failed"))?
-            .filter(|range| {
-                range.channels() == request.channels
-                    && range.min_sample_rate() <= requested_rate
-                    && range.max_sample_rate() >= requested_rate
-                    && sample_format_rank(range.sample_format()).is_some()
-            })
-            .map(|range| range.with_sample_rate(requested_rate))
-            .min_by_key(|config| sample_format_rank(config.sample_format()))
-            .ok_or_else(|| {
-                host_error(
-                    "audio.open",
-                    "WASAPI has no exact supported format for the requested rate and channels",
-                )
-            })?;
-        let config: cpal::StreamConfig = supported.into();
-        let chunk_samples = request
-            .chunk_frames
-            .checked_mul(usize::from(request.channels))
-            .ok_or_else(|| {
-                PlatformError::new(
-                    PlatformErrorCode::InvalidState,
-                    "audio.open",
-                    "audio output queue capacity overflows",
-                )
-            })?;
-        let chunk_capacity = request.max_buffered_frames.div_ceil(request.chunk_frames);
-        let (producer, consumer, _queue_telemetry) =
-            roukaku_platform_common::NativeAudioQueue::create(
-                chunk_capacity,
-                chunk_samples,
-                audio_wake.clone(),
-            )?;
-        let stream_error = Arc::new(AtomicBool::new(false));
-        let sample_rate = request.sample_rate;
-        let channels = request.channels;
-        let stream = match supported.sample_format() {
-            cpal::SampleFormat::F32 => {
-                let error = Arc::clone(&stream_error);
-                let wake = audio_wake.clone();
-                let error_wake = audio_wake.clone();
-                let mut consumer = consumer;
-                device.build_output_stream(
-                    config,
-                    move |output: &mut [f32], info| {
-                        let time = info.timestamp();
-                        consumer.record_output_latency(
-                            time.playback.duration_since(time.callback),
-                            sample_rate,
-                            channels,
-                            output.len(),
-                        );
-                        let _ = consumer.fill_output_f32(output);
-                        wake.notify();
-                    },
-                    move |stream_error_value| {
-                        set_stream_error(&error, stream_error_value);
-                        error_wake.notify();
-                    },
-                    None,
-                )
-            }
-            cpal::SampleFormat::I16 => {
-                let error = Arc::clone(&stream_error);
-                let wake = audio_wake.clone();
-                let error_wake = audio_wake.clone();
-                let mut consumer = consumer;
-                device.build_output_stream(
-                    config,
-                    move |output: &mut [i16], info| {
-                        let time = info.timestamp();
-                        consumer.record_output_latency(
-                            time.playback.duration_since(time.callback),
-                            sample_rate,
-                            channels,
-                            output.len(),
-                        );
-                        let _ = consumer.fill_output_i16(output);
-                        wake.notify();
-                    },
-                    move |stream_error_value| {
-                        set_stream_error(&error, stream_error_value);
-                        error_wake.notify();
-                    },
-                    None,
-                )
-            }
-            cpal::SampleFormat::U16 => {
-                let error = Arc::clone(&stream_error);
-                let wake = audio_wake.clone();
-                let error_wake = audio_wake.clone();
-                let mut consumer = consumer;
-                device.build_output_stream(
-                    config,
-                    move |output: &mut [u16], info| {
-                        let time = info.timestamp();
-                        consumer.record_output_latency(
-                            time.playback.duration_since(time.callback),
-                            sample_rate,
-                            channels,
-                            output.len(),
-                        );
-                        let _ = consumer.fill_output_u16(output);
-                        wake.notify();
-                    },
-                    move |stream_error_value| {
-                        set_stream_error(&error, stream_error_value);
-                        error_wake.notify();
-                    },
-                    None,
-                )
-            }
-            _ => {
-                return Err(host_error(
-                    "audio.open",
-                    "WASAPI sample format is unsupported",
-                ));
-            }
-        }
-        .map_err(|_| host_error("audio.open", "WASAPI output stream creation failed"))?;
-        if !request.start_paused {
-            stream
-                .play()
-                .map_err(|_| host_error("audio.open", "WASAPI output stream could not start"))?;
-        }
-        Ok((
-            Self {
-                stream: AudioStream::Device(stream),
-                #[cfg(feature = "platform-test-driver")]
-                stream_error,
-                paused: request.start_paused,
-            },
-            producer,
-            AudioDeviceFormat {
-                sample_rate: request.sample_rate,
-                channels: request.channels,
-            },
-        ))
+        let (stream, producer, format) = roukaku_platform_common::cpal_audio::CpalAudioStream::open(
+            "WASAPI",
+            None,
+            request,
+            audio_wake,
+            test_null_audio,
+        )?;
+        Ok((Self(stream), producer, format))
     }
 
     pub(super) fn pause(&mut self) -> Result<(), PlatformError> {
-        if self.paused {
-            return Err(PlatformError::new(
-                PlatformErrorCode::InvalidState,
-                "audio.pause",
-                "WASAPI output is already paused",
-            ));
-        }
-        match &self.stream {
-            AudioStream::Device(stream) => stream
-                .pause()
-                .map_err(|_| host_error("audio.pause", "WASAPI output could not pause"))?,
-            AudioStream::TestNull(stream) => stream.pause()?,
-        }
-        self.paused = true;
-        Ok(())
+        self.0.pause()
     }
 
     pub(super) fn resume(&mut self) -> Result<(), PlatformError> {
-        if !self.paused {
-            return Err(PlatformError::new(
-                PlatformErrorCode::InvalidState,
-                "audio.resume",
-                "WASAPI output is not paused",
-            ));
-        }
-        match &self.stream {
-            AudioStream::Device(stream) => stream
-                .play()
-                .map_err(|_| host_error("audio.resume", "WASAPI output could not resume"))?,
-            AudioStream::TestNull(stream) => stream.resume()?,
-        }
-        self.paused = false;
-        Ok(())
+        self.0.resume()
     }
 
     #[cfg(feature = "platform-test-driver")]
     pub(super) fn inject_device_loss(&mut self) {
-        self.stream_error.store(true, Ordering::Release);
+        self.0.inject_device_loss();
     }
-}
-
-pub(super) fn sample_format_rank(format: cpal::SampleFormat) -> Option<u8> {
-    match format {
-        cpal::SampleFormat::F32 => Some(0),
-        cpal::SampleFormat::I16 => Some(1),
-        cpal::SampleFormat::U16 => Some(2),
-        _ => None,
-    }
-}
-
-pub(super) fn set_stream_error(error: &AtomicBool, _value: cpal::Error) {
-    error.store(true, Ordering::Release);
 }
 
 pub(super) struct DecodeResource {

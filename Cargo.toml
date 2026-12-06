@@ -72,22 +72,15 @@ ashpd = { version = "=0.13.13", default-features = false, features = ["tokio"] }
 base64 = "0.23"
 base16ct = "1"
 binrw = "0.15"
-blowfish = "=0.10.0"
 blake3 = "1"
 camino = { version = "1", features = ["serde1"] }
 clap = { version = "4", features = ["derive"] }
 configparser = "3"
 cosmic-text = "=0.19.0"
-fontdb = "=0.24.0"
 cpal = "0.18"
-crossbeam-channel = "0.5"
 kira = { version = "=0.12.5", default-features = false }
 directories = "6"
 dunce = "1"
-flate2 = "=1.1.10"
-fuser = "=0.18.0"
-ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast"] }
-encoding_rs = "0.8"
 filetime = "0.2"
 ffmpeg-next = "9.0"
 futures-util = "0.3"
@@ -111,7 +104,6 @@ android-activity = { version = "0.6.1", default-features = false }
 ndk = "0.9.0"
 object = { version = "0.40.0", default-features = false, features = ["read"] }
 libloading = "0.9"
-lru = "=0.19.0"
 libc = "0.2"
 logos = "0.16.1"
 mlua = { version = "0.12", features = ["luau", "vendored", "serialize"] }
@@ -122,19 +114,16 @@ objc2-core-media = { version = "0.3.2", default-features = false }
 objc2-core-video = { version = "0.3.2", default-features = false }
 objc2-foundation = { version = "0.3.2", default-features = false }
 miette = { version = "7", features = ["fancy"] }
-naga = { version = "30.0", features = ["spv-in", "wgsl-out"] }
 postcard = { version = "1", features = ["alloc"] }
 proptest = "1.12.0"
 pollster = "1.0"
 proc-macro2 = "1"
 quote = "1"
-rc4 = "=0.2.0"
 reqwest = { version = "0.13.5", default-features = false, features = [
     "json",
     "rustls",
     "stream",
 ] }
-bangumi-api = "0.1.2"
 rcgen = "0.14"
 rfd = { version = "0.17.2", default-features = false, features = ["wayland", "xdg-portal"] }
 rtrb = "0.4.0"
@@ -144,15 +133,12 @@ rubato = { version = "5", default-features = false, features = [
 rustfft = "6.4"
 schemars = { version = "1.2", features = ["uuid1"] }
 rowan = "0.17.0"
-rusqlite = { version = "=0.41.0", default-features = false, features = ["bundled"] }
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 serde_yaml = "0.9"
 sha2 = "0.11"
 smallvec = "1.16"
-slint = { version = "=1.18.1", default-features = false }
-slint-build = "=1.18.1"
 symphonia = { version = "0.6", features = ["all"] }
 syn = { version = "3", features = ["full"] }
 tempfile = "3"
@@ -168,7 +154,6 @@ tokio-rustls = "0.26"
 tokio-util = { version = "0.7.20", features = ["rt"] }
 tracing = "0.1"
 zeroize = { version = "1", features = ["derive"] }
-tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = [
     "env-filter",
     "fmt",
@@ -183,9 +168,6 @@ fast-srgb8 = "1"
 time = { version = "0.3", features = ["formatting"] }
 uuid = { version = "1", features = ["serde"] }
 url = "2"
-unicode-normalization = "0.1"
-strsim = "0.11"
-vn = "0.11.2"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 wasm-bindgen-test = "0.3"
@@ -193,7 +175,6 @@ wasmparser = "0.262"
 web-sys = "0.3"
 windows = { version = "0.62", default-features = false }
 winit = { version = "0.30", default-features = false }
-keyring = "=4.2.0"
 wgpu = { version = "30.0", features = ["static-dxc"] }
 rayon = "1.12"
 yakui-core = { git = "https://github.com/SecondHalfGames/yakui", rev = "f686b70396a3f325093ab44181f86f6d496597f9", default-features = false }

@@ -5205,14 +5205,20 @@ dependencies = [
 name = "roukaku-platform-common"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
+ "accesskit_winit",
  "base16ct",
+ "cpal",
  "directories",
  "futures-util",
+ "gilrs",
+ "pollster 1.0.1",
  "reqwest",
  "roukaku-core",
  "roukaku-media-core",
  "roukaku-observability",
  "roukaku-platform",
+ "roukaku-ui-core",
  "rtrb",
  "serde",
  "serde_json",
@@ -5224,6 +5230,7 @@ dependencies = [
  "url",
  "wgpu",
  "windows-sys 0.61.2",
+ "winit",
 ]
 
 [[package]]
@@ -5545,27 +5552,13 @@ dependencies = [
 name = "roukaku-release"
 version = "0.1.0"
 dependencies = [
- "postcard",
- "roukaku-asset",
  "roukaku-core",
- "roukaku-media",
  "roukaku-package",
  "roukaku-platform",
  "roukaku-platform-android",
  "roukaku-player-core",
- "roukaku-plugin-abi",
- "roukaku-runtime",
- "roukaku-target",
- "roukaku-vn",
- "roukaku-vn-core",
- "roukaku-vn-package",
- "roukaku-vn-policy",
- "roukaku-vn-script",
  "schemars",
  "serde",
- "serde_json",
- "serde_yaml",
- "tempfile",
  "thiserror 2.0.21",
  "tracing",
 ]

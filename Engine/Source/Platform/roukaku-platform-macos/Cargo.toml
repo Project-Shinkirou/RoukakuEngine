@@ -17,7 +17,7 @@ platform-test-driver = [
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 roukaku-media = { path = "../../Runtime/roukaku-media" }
-roukaku-platform-common = { path = "../roukaku-platform-common" }
+roukaku-platform-common = { path = "../roukaku-platform-common", features = ["cpal-audio", "winit-host", "accesskit-winit-host"] }
 roukaku-ui-core = { path = "../../Runtime/roukaku-ui-core" }
 accesskit.workspace = true
 accesskit_winit.workspace = true
@@ -51,6 +51,7 @@ wgpu.workspace = true
 winit = { workspace = true, features = ["rwh_06"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+roukaku-platform-common = { path = "../roukaku-platform-common", features = ["gilrs-gamepad"] }
 gilrs = { workspace = true, features = ["wgi"] }
 rfd.workspace = true
 

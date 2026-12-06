@@ -1,6 +1,12 @@
+#[cfg(feature = "accesskit-support")]
+pub mod accessibility;
 mod audio;
 mod completion;
+#[cfg(all(feature = "cpal-audio", not(target_arch = "wasm32")))]
+pub mod cpal_audio;
 mod gamepad;
+#[cfg(all(feature = "gilrs-gamepad", not(target_arch = "wasm32")))]
+pub mod gilrs_gamepad;
 mod glyph_atlas;
 #[cfg(not(target_arch = "wasm32"))]
 mod http_range;
@@ -15,6 +21,8 @@ mod scene_filters;
 mod storage;
 #[cfg(not(target_arch = "wasm32"))]
 mod verified_cache;
+#[cfg(all(feature = "winit-host", not(target_arch = "wasm32")))]
+pub mod winit_host;
 
 pub use audio::*;
 pub use completion::*;

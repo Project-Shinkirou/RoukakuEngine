@@ -16,7 +16,11 @@ impl WgpuPresentationCore {
         }
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
+                power_preference: if cfg!(any(target_os = "android", target_os = "ios")) {
+                    wgpu::PowerPreference::LowPower
+                } else {
+                    wgpu::PowerPreference::HighPerformance
+                },
                 compatible_surface: Some(&surface),
                 force_fallback_adapter: false,
                 apply_limit_buckets: false,
@@ -106,7 +110,7 @@ impl WgpuPresentationCore {
         surface.configure(&self.device, &self.config);
         self.surface = Some(surface);
         if let Some(upload) = self.last_upload.as_ref() {
-            self.present_texture(&upload.texture, "surface.attach")?;
+            self.present_bind_group(&upload.bind_group, "surface.attach")?;
         }
         Ok(())
     }
@@ -161,88 +165,29 @@ impl WgpuPresentationCore {
                 surface.configure(&self.device, &self.config);
             }
         }
-        let texture = upload_frame(&self.device, &self.queue, &frame);
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("roukaku-platform-frame-bind-group"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-            ],
+        let output = self.acquire_surface_texture("surface.present_rgba")?;
+        let reusable = self.last_upload.as_ref().is_some_and(|upload| {
+            upload.reusable_rgba && upload.width == frame.width && upload.height == frame.height
         });
-        let Some(surface) = self.surface.as_ref() else {
-            self.last_sequence = Some(frame.sequence);
+        if reusable {
+            let upload = self.last_upload.as_ref().expect("reusable upload");
+            write_frame_pixels(&self.queue, &upload.texture, &frame);
+        } else {
+            let texture = upload_frame(&self.device, &self.queue, &frame);
+            let bind_group =
+                create_frame_bind_group(&self.device, &self.layout, &self.sampler, &texture);
             self.last_upload = Some(UploadFrame {
                 texture,
+                bind_group,
                 width: frame.width,
                 height: frame.height,
+                reusable_rgba: true,
             });
-            self.last_frame = Some(frame);
-            self.last_scene_frame = None;
-            return Ok(());
-        };
-        let output = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(value)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(value) => value,
-            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
-                return Err(PlatformError::new(
-                    PlatformErrorCode::ContextLost,
-                    "surface.present_rgba",
-                    "wgpu surface was lost",
-                ));
-            }
-            wgpu::CurrentSurfaceTexture::Timeout
-            | wgpu::CurrentSurfaceTexture::Occluded
-            | wgpu::CurrentSurfaceTexture::Validation => {
-                return Err(unavailable(
-                    "surface.present_rgba",
-                    "surface frame acquisition failed",
-                ));
-            }
-        };
-        let output_view = output
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("roukaku-platform-frame-encoder"),
-            });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("roukaku-platform-frame-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &output_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &bind_group, &[]);
-            pass.draw(0..3, 0..1);
         }
-        self.queue.submit([encoder.finish()]);
-        self.queue.present(output);
-        self.last_upload = Some(UploadFrame {
-            texture,
-            width: frame.width,
-            height: frame.height,
-        });
+        if let Some(output) = output {
+            let upload = self.last_upload.as_ref().expect("uploaded frame");
+            self.submit_present_bind_group(output, &upload.bind_group);
+        }
         self.last_sequence = Some(frame.sequence);
         self.last_frame = Some(frame);
         self.last_scene_frame = None;
@@ -289,15 +234,19 @@ impl WgpuPresentationCore {
                 .render(&self.device, &self.queue, &frame, &prepared.texture, None)?;
         let render_ns = render_started.elapsed().as_nanos();
         let surface_started = std::time::Instant::now();
-        self.present_texture(&texture, "surface.present_scene")?;
+        let bind_group =
+            create_frame_bind_group(&self.device, &self.layout, &self.sampler, &texture);
+        self.present_bind_group(&bind_group, "surface.present_scene")?;
         let surface_ns = surface_started.elapsed().as_nanos();
         let commit_started = std::time::Instant::now();
         self.glyph_renderer.commit(prepared);
         let commit_ns = commit_started.elapsed().as_nanos();
         self.last_upload = Some(UploadFrame {
             texture,
+            bind_group,
             width: frame.width,
             height: frame.height,
+            reusable_rgba: false,
         });
         self.last_sequence = Some(frame.sequence);
         self.last_frame = None;
@@ -391,6 +340,42 @@ impl WgpuPresentationCore {
         Ok(())
     }
 
+    fn rebuild_retained_upload(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        glyph_renderer: &mut WgpuGlyphAtlasRenderer,
+        filters: &mut crate::scene_filters::SceneFilters,
+        last_frame: Option<&RgbaFrame>,
+        last_scene_frame: Option<&SceneFrame>,
+    ) -> Result<Option<UploadFrame>, PlatformError> {
+        if let Some(frame) = last_frame {
+            let texture = upload_frame(device, queue, frame);
+            let bind_group = create_frame_bind_group(device, layout, sampler, &texture);
+            return Ok(Some(UploadFrame {
+                texture,
+                bind_group,
+                width: frame.width,
+                height: frame.height,
+                reusable_rgba: true,
+            }));
+        }
+        if let Some(frame) = last_scene_frame {
+            let scene = glyph_renderer.render_retained(device, queue, frame)?;
+            let texture = filters.render(device, queue, frame, &scene, None)?;
+            let bind_group = create_frame_bind_group(device, layout, sampler, &texture);
+            return Ok(Some(UploadFrame {
+                texture,
+                bind_group,
+                width: frame.width,
+                height: frame.height,
+                reusable_rgba: false,
+            }));
+        }
+        Ok(None)
+    }
+
     pub async fn recover_device(&mut self) -> Result<bool, PlatformError> {
         if !self.device_lost.load(Ordering::Acquire) {
             return Ok(false);
@@ -399,29 +384,16 @@ impl WgpuPresentationCore {
         if self.test_device_loss.swap(false, Ordering::AcqRel) {
             self.glyph_renderer.recover(&self.device, &self.queue);
             self.filters = crate::scene_filters::SceneFilters::default();
-            self.last_upload = if let Some(frame) = self.last_frame.as_ref() {
-                Some(UploadFrame {
-                    texture: upload_frame(&self.device, &self.queue, frame),
-                    width: frame.width,
-                    height: frame.height,
-                })
-            } else if let Some(frame) = self.last_scene_frame.as_ref() {
-                Some(UploadFrame {
-                    texture: {
-                        let scene = self.glyph_renderer.render_retained(
-                            &self.device,
-                            &self.queue,
-                            frame,
-                        )?;
-                        self.filters
-                            .render(&self.device, &self.queue, frame, &scene, None)?
-                    },
-                    width: frame.width,
-                    height: frame.height,
-                })
-            } else {
-                None
-            };
+            self.last_upload = Self::rebuild_retained_upload(
+                &self.device,
+                &self.queue,
+                &self.layout,
+                &self.sampler,
+                &mut self.glyph_renderer,
+                &mut self.filters,
+                self.last_frame.as_ref(),
+                self.last_scene_frame.as_ref(),
+            )?;
             self.device_lost.store(false, Ordering::Release);
             tracing::info!(
                 event = "platform.wgpu.device.test_recovered",
@@ -456,26 +428,16 @@ impl WgpuPresentationCore {
         }
         self.glyph_renderer.recover(&device, &queue);
         let mut filters = crate::scene_filters::SceneFilters::default();
-        let last_upload = if let Some(frame) = self.last_frame.as_ref() {
-            Some(UploadFrame {
-                texture: upload_frame(&device, &queue, frame),
-                width: frame.width,
-                height: frame.height,
-            })
-        } else if let Some(frame) = self.last_scene_frame.as_ref() {
-            Some(UploadFrame {
-                texture: {
-                    let scene = self
-                        .glyph_renderer
-                        .render_retained(&device, &queue, frame)?;
-                    filters.render(&device, &queue, frame, &scene, None)?
-                },
-                width: frame.width,
-                height: frame.height,
-            })
-        } else {
-            None
-        };
+        let last_upload = Self::rebuild_retained_upload(
+            &device,
+            &queue,
+            &layout,
+            &sampler,
+            &mut self.glyph_renderer,
+            &mut filters,
+            self.last_frame.as_ref(),
+            self.last_scene_frame.as_ref(),
+        )?;
         self.device = device;
         self.queue = queue;
         self.layout = layout;

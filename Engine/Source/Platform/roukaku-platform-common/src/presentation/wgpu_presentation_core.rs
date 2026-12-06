@@ -33,6 +33,8 @@ pub struct WgpuReadback {
 
 pub(super) struct UploadFrame {
     pub(super) texture: wgpu::Texture,
+    pub(super) bind_group: wgpu::BindGroup,
     pub(super) width: u32,
     pub(super) height: u32,
+    pub(super) reusable_rgba: bool,
 }

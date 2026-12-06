@@ -19,7 +19,7 @@ platform-test-driver = [
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { workspace = true, features = ["file_chooser"] }
 roukaku-media = { path = "../../Runtime/roukaku-media" }
-roukaku-platform-common = { path = "../roukaku-platform-common", features = ["platform-test-driver"] }
+roukaku-platform-common = { path = "../roukaku-platform-common", features = ["platform-test-driver", "cpal-audio", "winit-host", "gilrs-gamepad"] }
 cpal.workspace = true
 directories.workspace = true
 evdev = { workspace = true, optional = true }
