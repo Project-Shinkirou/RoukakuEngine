@@ -35,6 +35,7 @@ pub(super) fn transform_vertical_run(
     ruby_boxes: &mut [RubyLayoutBox],
 ) -> Result<(), MediaError> {
     let column_width = constraint.line_height;
+    let raster_scale = f32::from(super::raster::scale_units(constraint.raster_scale)) / 256.0;
     let max_width = constraint.max_width;
     let digit_groups = vertical_digit_groups(&run.text);
     for line in lines.iter_mut().filter(|line| line.run_index == run_index) {
@@ -120,8 +121,8 @@ pub(super) fn transform_vertical_run(
             } else {
                 glyph.advance = column_width;
             }
-            glyph.render_x = Some(glyph.x.round() as i32);
-            glyph.render_y = Some(glyph.y.round() as i32);
+            glyph.render_x = Some((glyph.x * raster_scale).round() as i32);
+            glyph.render_y = Some((glyph.y * raster_scale).round() as i32);
         }
     }
     for ruby in ruby_boxes

@@ -169,8 +169,42 @@ pub enum OverflowPolicy {
     EllipsisEnd,
 }
 
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum TextRenderingPreset {
+    #[default]
+    Modern,
+    Classic,
+}
+
+impl TextRenderingPreset {
+    fn is_modern(&self) -> bool {
+        *self == Self::Modern
+    }
+}
+
+const fn default_raster_scale() -> f32 {
+    1.0
+}
+
+fn is_default_raster_scale(scale: &f32) -> bool {
+    *scale == default_raster_scale()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LayoutConstraint {
+    /// Controls outline placement and grayscale coverage.
+    #[serde(default, skip_serializing_if = "TextRenderingPreset::is_modern")]
+    pub rendering_preset: TextRenderingPreset,
+    /// Physical pixels per logical pixel. Accepted values are 0.5 through 4.0,
+    /// quantized to the nearest 1/256 for layout and glyph caches.
+    #[serde(
+        default = "default_raster_scale",
+        skip_serializing_if = "is_default_raster_scale"
+    )]
+    pub raster_scale: f32,
     pub max_width: f32,
     pub max_height: Option<f32>,
     pub max_lines: Option<u32>,
@@ -215,6 +249,8 @@ pub struct ShapedGlyph {
     pub baseline: f32,
     pub line: u32,
     pub resource_id: Option<String>,
+    /// Bitmap origin in raster pixels. The versioned resource ID carries the
+    /// scale. Older resource IDs use one raster pixel per logical pixel.
     pub render_x: Option<i32>,
     pub render_y: Option<i32>,
     /// Clockwise quarter turns already applied to the glyph bitmap.

@@ -370,6 +370,8 @@ pub(in super::super) fn text_request(spec: TextRequestSpec<'_>) -> TextLayoutReq
             voice: None,
         }],
         constraint: LayoutConstraint {
+            rendering_preset: Default::default(),
+            raster_scale: 1.0,
             max_width: spec.max_width.max(1) as f32,
             max_height: Some(line_height * spec.max_lines.max(1) as f32),
             max_lines: Some(spec.max_lines.max(1)),

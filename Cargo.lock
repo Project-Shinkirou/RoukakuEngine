@@ -5099,7 +5099,6 @@ dependencies = [
 name = "roukaku-media-core"
 version = "0.1.0"
 dependencies = [
- "rayon",
  "roukaku-byte-source",
  "roukaku-core",
  "schemars",

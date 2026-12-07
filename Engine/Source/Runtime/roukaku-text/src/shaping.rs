@@ -122,6 +122,9 @@ fn layout_pass(
     let metrics = Metrics::new(constraint.font_size, constraint.line_height);
     let mut buffer = Buffer::new(system, metrics);
     let mut buffer = buffer.borrow_with(system);
+    if constraint.rendering_preset == crate::TextRenderingPreset::Classic {
+        buffer.set_hinting(cosmic_text::Hinting::Enabled);
+    }
     buffer.set_wrap(match constraint.wrap {
         WrapPolicy::None => Wrap::None,
         WrapPolicy::Glyph => Wrap::Glyph,
@@ -265,7 +268,10 @@ fn detect_overflow(pass: &LayoutPass, constraint: LayoutConstraint) -> bool {
     width_overflow || line_overflow || height_overflow
 }
 
-pub(super) fn glyph_bitmap(image: &cosmic_text::SwashImage) -> Result<GlyphBitmap, MediaError> {
+pub(super) fn glyph_bitmap(
+    image: &cosmic_text::SwashImage,
+    preset: crate::TextRenderingPreset,
+) -> Result<GlyphBitmap, MediaError> {
     let pixels = (image.placement.width as usize)
         .checked_mul(image.placement.height as usize)
         .ok_or_else(|| {
@@ -280,7 +286,7 @@ pub(super) fn glyph_bitmap(image: &cosmic_text::SwashImage) -> Result<GlyphBitma
             image.data.len(),
         )));
     }
-    let (format, pixels) = match image.content {
+    let (format, mut pixels) = match image.content {
         SwashContent::Mask if image.data.len() == pixels => {
             (GlyphBitmapFormat::Alpha8, image.data.clone())
         }
@@ -319,6 +325,11 @@ pub(super) fn glyph_bitmap(image: &cosmic_text::SwashImage) -> Result<GlyphBitma
             )));
         }
     };
+    if format == GlyphBitmapFormat::Alpha8 {
+        for alpha in &mut pixels {
+            *alpha = super::raster::coverage(*alpha, preset);
+        }
+    }
     GlyphBitmap::from_pixels(
         image.placement.width,
         image.placement.height,

@@ -119,16 +119,20 @@ pub(crate) fn build_vertices(
                     None => [(0.0, 0.0); 4],
                 };
                 for quad in &run.quads {
-                    let left = quad.destination.x as f32;
-                    let top = quad.destination.y as f32;
+                    let [left, top, width, height] = quad.logical_destination.unwrap_or([
+                        quad.destination.x as f32,
+                        quad.destination.y as f32,
+                        quad.destination.width as f32,
+                        quad.destination.height as f32,
+                    ]);
                     let rotated = quad.rotation_quadrants % 4;
                     let (draw_width, draw_height) = if rotated % 2 == 0 {
-                        (quad.destination.width, quad.destination.height)
+                        (width, height)
                     } else {
-                        (quad.destination.height, quad.destination.width)
+                        (height, width)
                     };
-                    let right = left + draw_width as f32;
-                    let bottom = top + draw_height as f32;
+                    let right = left + draw_width;
+                    let bottom = top + draw_height;
                     let placement = match &quad.source {
                         QuadSource::Resource {
                             resource_id,

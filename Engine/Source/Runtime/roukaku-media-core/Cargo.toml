@@ -11,4 +11,3 @@ roukaku-byte-source = { path = "../roukaku-byte-source" }
 schemars.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-rayon.workspace = true

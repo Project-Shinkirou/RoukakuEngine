@@ -241,6 +241,11 @@ pub(super) fn validate_request(
             "ROUKAKU_TEXT_LAYOUT_CONSTRAINT: layout dimensions exceed renderer coordinates",
         ));
     }
+    if !(0.5..=4.0).contains(&request.constraint.raster_scale) {
+        return Err(MediaError::message(
+            "ROUKAKU_TEXT_RASTER_SCALE: raster scale must be between 0.5 and 4.0",
+        ));
+    }
     if request.constraint.font_size > request.constraint.line_height * 4.0 {
         return Err(MediaError::message(
             "ROUKAKU_TEXT_LAYOUT_CONSTRAINT: font size is incompatible with line height",
@@ -389,6 +394,8 @@ struct TextRunCacheKey {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct LayoutConstraintCacheKey {
+    rendering_preset: crate::TextRenderingPreset,
+    raster_scale_units: u16,
     max_width_bits: u32,
     max_height_bits: Option<u32>,
     max_lines: Option<u32>,
@@ -431,6 +438,8 @@ pub(super) fn request_cache_key(
             })
             .collect(),
         constraint: LayoutConstraintCacheKey {
+            rendering_preset: request.constraint.rendering_preset,
+            raster_scale_units: super::raster::scale_units(request.constraint.raster_scale),
             max_width_bits: request.constraint.max_width.to_bits(),
             max_height_bits: request.constraint.max_height.map(f32::to_bits),
             max_lines: request.constraint.max_lines,

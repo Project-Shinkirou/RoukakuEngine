@@ -6,15 +6,22 @@ use std::{
 };
 
 impl TextLayoutResult {
-    fn glyph_instances(&self) -> Vec<GlyphInstance> {
+    pub(super) fn glyph_instances(&self) -> Vec<GlyphInstance> {
         self.shaped_runs
             .iter()
             .flat_map(|run| &run.glyphs)
             .filter_map(|glyph| {
+                let resource_id = glyph.resource_id.as_ref()?;
+                let (x, y, raster_placement) = super::raster::logical_placement(
+                    glyph.render_x?,
+                    glyph.render_y?,
+                    super::raster::resource_scale_units(resource_id),
+                );
                 Some(GlyphInstance {
-                    resource_id: glyph.resource_id.clone()?,
-                    x: glyph.render_x?,
-                    y: glyph.render_y?,
+                    resource_id: resource_id.clone(),
+                    x,
+                    y,
+                    raster_placement,
                     rotation_quadrants: glyph.rotation_quadrants,
                 })
             })

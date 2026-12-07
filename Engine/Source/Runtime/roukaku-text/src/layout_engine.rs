@@ -9,6 +9,7 @@ use crate::MediaError;
 use super::{
     contract::*,
     provider::{FontState, RawLayout},
+    raster::{physical_glyph, scale_units},
     shaping::{append_shaped_glyph, glyph_bitmap, shape_raw},
     validation::{
         cluster_covered, cosmic_features, ranges_overlap, validate_direction, validate_ruby,
@@ -69,7 +70,8 @@ pub(super) fn layout_uncached(
             run_index,
             GlyphRole::Base,
             line_cursor,
-            y_cursor + ruby_padding,
+            (0.0, y_cursor + ruby_padding),
+            request.constraint,
             &run.text,
             run.direction,
             &request.font_families,
@@ -259,6 +261,7 @@ fn append_ruby(
         line_height: ruby_height,
         wrap: WrapPolicy::None,
         overflow: OverflowPolicy::Visible,
+        ..request.constraint
     };
     let raw = shape_raw(
         state,
@@ -279,7 +282,8 @@ fn append_ruby(
         run_index,
         GlyphRole::Ruby { span_index },
         line,
-        ruby_y,
+        (ruby_x, ruby_y),
+        ruby_constraint,
         &ruby.text,
         run.direction,
         &request.font_families,
@@ -289,18 +293,6 @@ fn append_ruby(
         diagnostics,
         config,
     )?;
-    for glyph in shaped_runs
-        .iter_mut()
-        .filter(|shaped| {
-            shaped.run_index == run_index
-                && shaped.role == GlyphRole::Ruby { span_index }
-                && shaped.line == line
-        })
-        .flat_map(|shaped| &mut shaped.glyphs)
-    {
-        glyph.x += ruby_x;
-        glyph.render_x = glyph.render_x.map(|x| x + ruby_x.round() as i32);
-    }
     ruby_boxes.push(RubyLayoutBox {
         run_index,
         span_index,
@@ -321,7 +313,8 @@ fn append_raw_layout(
     run_index: usize,
     role: GlyphRole,
     line_offset: u32,
-    y_offset: f32,
+    origin: (f32, f32),
+    constraint: LayoutConstraint,
     source_text: &str,
     requested_direction: TextDirection,
     family_chain: &[String],
@@ -336,6 +329,10 @@ fn append_raw_layout(
         locale,
         ..
     } = raw;
+    let (x_offset, y_offset) = origin;
+    let units = scale_units(constraint.raster_scale);
+    let scale = f32::from(units) / 256.0;
+    let preset = constraint.rendering_preset;
     for (line_index, raw_line) in raw_lines.into_iter().enumerate() {
         validate_direction(requested_direction, raw_line.rtl)?;
         let line_number = line_offset + line_index as u32;
@@ -445,7 +442,12 @@ fn append_raw_layout(
             } else {
                 TextDirection::RightToLeft
             };
-            let physical = glyph.physical((0.0, y_offset + raw_line.baseline), 1.0);
+            let physical = physical_glyph(
+                &glyph,
+                (x_offset, y_offset + raw_line.baseline),
+                scale,
+                preset,
+            );
             let image = {
                 let system = state.font_systems.get_mut(&locale).ok_or_else(|| {
                     MediaError::message("ROUKAKU_TEXT_FONT_SYSTEM: locale system is missing")
@@ -465,27 +467,35 @@ fn append_raw_layout(
             let (resource_id, render_x, render_y) = if empty_image && (invisible || zero_advance) {
                 (None, None, None)
             } else if let Some(image) = image {
-                let bitmap = glyph_bitmap(&image)?;
                 let cache_key = physical.cache_key;
                 let resource_id = format!(
-                    "glyph:{}:{}:{}:{}:{}:{}:{}",
-                    face.asset_id,
+                    "glyph:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+                    // Version coverage and positioning independently of Swash's image cache.
+                    match preset {
+                        TextRenderingPreset::Modern => "modern1",
+                        TextRenderingPreset::Classic => "classic1",
+                    },
+                    scale.to_bits(),
+                    face.hash,
                     face.face_index,
                     cache_key.glyph_id,
                     cache_key.font_size_bits,
                     subpixel_bin_id(cache_key.x_bin),
                     subpixel_bin_id(cache_key.y_bin),
                     cache_key.flags.bits(),
+                    cache_key.font_weight.0,
                 );
-                resources
-                    .entry(resource_id.clone())
-                    .or_insert_with(|| GlyphResource {
+                if let std::collections::btree_map::Entry::Vacant(entry) =
+                    resources.entry(resource_id.clone())
+                {
+                    entry.insert(GlyphResource {
                         resource_id: resource_id.clone(),
                         font_asset_id: face.asset_id.clone(),
                         font_hash: face.hash,
                         glyph_id: glyph.glyph_id,
-                        bitmap,
+                        bitmap: glyph_bitmap(&image, preset)?,
                     });
+                }
                 (
                     Some(resource_id),
                     Some(physical.x + image.placement.left),
@@ -509,7 +519,7 @@ fn append_raw_layout(
                 font_face_index: face.face_index,
                 font_hash: face.hash,
                 direction,
-                x: glyph.x,
+                x: glyph.x + x_offset,
                 y: y_offset + raw_line.top + glyph.y,
                 advance: glyph.w,
                 baseline: y_offset + raw_line.baseline,

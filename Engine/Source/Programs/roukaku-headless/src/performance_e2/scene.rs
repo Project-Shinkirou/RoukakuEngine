@@ -82,6 +82,7 @@ pub(crate) fn draw_commands() -> Vec<SceneCommand> {
         SceneCommand::GlyphRun {
             id: "performance.glyph_run.0".into(),
             glyphs: vec![GlyphInstance {
+                raster_placement: None,
                 resource_id: "performance.glyph.0".into(),
                 x: 128,
                 y: 128,

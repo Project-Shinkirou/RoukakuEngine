@@ -492,6 +492,7 @@ pub(crate) enum QuadSource<'a> {
 pub(crate) struct DrawQuad<'a> {
     pub(super) source: QuadSource<'a>,
     pub(super) destination: RectI,
+    pub(super) logical_destination: Option<[f32; 4]>,
     pub(super) rotation_quadrants: u8,
 }
 

@@ -175,6 +175,7 @@ pub(super) fn draw_glyph(
     y: i32,
     glyph: &GlyphBitmap,
     rotation_quadrants: u8,
+    raster_placement: Option<GlyphRasterPlacement>,
     rgba: [u8; 4],
     opacity: f32,
     blend: BlendMode,
@@ -204,13 +205,25 @@ pub(super) fn draw_glyph(
     }
     let frame = TextureFrame::from_vec(glyph.width, glyph.height, rgba8)?;
     let frame = rotate_texture_clockwise(frame, rotation_quadrants % 4);
+    let mut destination = RectI::new(x, y, frame.width, frame.height);
+    let mut transform = transform;
+    if let Some(placement) = raster_placement {
+        let [left, top, width, height] = placement.logical_rect(destination)?;
+        transform = Transform2D {
+            m11: width / frame.width as f32,
+            m22: height / frame.height as f32,
+            ..Transform2D::translation(left, top)
+        }
+        .then(transform);
+        destination = RectI::new(0, 0, frame.width, frame.height);
+    }
     draw_texture(
         target,
         target_width,
         target_height,
         clip,
         transform,
-        RectI::new(x, y, frame.width, frame.height),
+        destination,
         &frame,
         opacity,
         blend,

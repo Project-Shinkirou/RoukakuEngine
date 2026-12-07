@@ -9,7 +9,20 @@ pub const TEXT_LAYOUT_REPLAY_SNAPSHOT_SCHEMA: &str = "roukaku.text_layout_replay
 /// This function belongs to the replay/save domain and must not be called by
 /// ordinary layout, measurement, rendering, or cache lookup paths.
 pub fn text_layout_replay_request_hash(request: &TextLayoutRequest) -> Result<Hash256, MediaError> {
-    canonical_hash(&(TEXT_LAYOUT_SCHEMA, request))
+    let preset = request.constraint.rendering_preset;
+    let scale = request.constraint.raster_scale;
+    if preset == roukaku_text::TextRenderingPreset::Modern && scale == 1.0 {
+        // The default request retains its original Postcard field sequence.
+        return canonical_hash(&(TEXT_LAYOUT_SCHEMA, request));
+    }
+    // Give the optional JSON fields fixed positions in the replay identity.
+    canonical_hash(&(
+        TEXT_LAYOUT_SCHEMA,
+        "raster",
+        preset,
+        scale.to_bits(),
+        request,
+    ))
 }
 
 /// Computes a persisted/Evidence digest without adding identity work to the
@@ -425,4 +438,51 @@ pub(super) fn validate_snapshot(snapshot: &TextLayoutReplaySnapshot) -> Result<(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raster_request_identity_preserves_legacy_default_hash() {
+        let mut request: TextLayoutRequest = serde_json::from_value(serde_json::json!({
+            "key": "replay-test",
+            "runs": [],
+            "constraint": {
+                "max_width": 128.0, "font_size": 20.0, "line_height": 26.0,
+                "wrap": "none", "overflow": "visible"
+            },
+            "font_families": ["test"]
+        }))
+        .unwrap();
+        let constraint = request.constraint;
+        // This tuple mirrors the field order of the original Postcard request.
+        let legacy = canonical_hash(&(
+            TEXT_LAYOUT_SCHEMA,
+            (
+                &request.key,
+                &request.runs,
+                (
+                    constraint.max_width,
+                    constraint.max_height,
+                    constraint.max_lines,
+                    constraint.font_size,
+                    constraint.line_height,
+                    constraint.wrap,
+                    constraint.overflow,
+                ),
+                &request.font_families,
+                &request.features,
+            ),
+        ))
+        .unwrap();
+        assert_eq!(text_layout_replay_request_hash(&request).unwrap(), legacy);
+
+        request.constraint.raster_scale = 2.0;
+        let hidpi = text_layout_replay_request_hash(&request).unwrap();
+        assert_ne!(hidpi, legacy);
+        request.constraint.rendering_preset = roukaku_text::TextRenderingPreset::Classic;
+        assert_ne!(text_layout_replay_request_hash(&request).unwrap(), hidpi);
+    }
 }

@@ -40,12 +40,18 @@ impl<'a> WalkedScene<'a> {
                     let AtlasResource::Glyph(bitmap) = bitmap else {
                         return Err(invalid("glyph run references a non-glyph resource"));
                     };
+                    let destination = RectI::new(glyph.x, glyph.y, bitmap.width, bitmap.height);
                     quads.push(DrawQuad {
                         source: QuadSource::Resource {
                             resource_id: Cow::Borrowed(glyph.resource_id.as_str()),
                             source: RectI::new(0, 0, bitmap.width, bitmap.height),
                         },
-                        destination: RectI::new(glyph.x, glyph.y, bitmap.width, bitmap.height),
+                        destination,
+                        logical_destination: glyph
+                            .raster_placement
+                            .map(|placement| placement.logical_rect(destination))
+                            .transpose()
+                            .map_err(|_| invalid("glyph raster placement is invalid"))?,
                         rotation_quadrants: glyph.rotation_quadrants,
                     });
                     self.drawn_resources.insert(&glyph.resource_id);
@@ -112,6 +118,7 @@ impl<'a> WalkedScene<'a> {
                                 source,
                             },
                             destination: *destination,
+                            logical_destination: None,
                             rotation_quadrants: 0,
                         }],
                         rgba: [255; 4],
@@ -164,6 +171,7 @@ impl<'a> WalkedScene<'a> {
                         quads: smallvec![DrawQuad {
                             source: QuadSource::White,
                             destination: RectI::new(*x as i32, *y as i32, *width, *height),
+                            logical_destination: None,
                             rotation_quadrants: 0,
                         }],
                         rgba: *rgba,
@@ -365,6 +373,7 @@ impl<'a> WalkedScene<'a> {
                         quads: smallvec![DrawQuad {
                             source: QuadSource::White,
                             destination: RectI::new(0, 0, frame.width, frame.height),
+                            logical_destination: None,
                             rotation_quadrants: 0,
                         }],
                         rgba: *rgba,
@@ -417,6 +426,7 @@ impl<'a> WalkedScene<'a> {
                                 source: RectI::new(0, 0, texture.width, texture.height),
                             },
                             destination: *destination,
+                            logical_destination: None,
                             rotation_quadrants: 0,
                         }],
                         rgba: [255; 4],
@@ -469,6 +479,7 @@ impl<'a> WalkedScene<'a> {
                                 source: RectI::new(0, 0, texture.width, texture.height),
                             },
                             destination: *destination,
+                            logical_destination: None,
                             rotation_quadrants: 0,
                         }],
                         rgba: [255; 4],
@@ -523,6 +534,7 @@ impl<'a> WalkedScene<'a> {
                                 source: RectI::new(0, 0, glyph.width, glyph.height),
                             },
                             destination: RectI::new(*x, *y, glyph.width, glyph.height),
+                            logical_destination: None,
                             rotation_quadrants: 0,
                         }],
                         rgba: *rgba,

@@ -194,6 +194,9 @@ impl HeadlessRenderer {
                 } => {
                     validate_opacity(*opacity)?;
                     for instance in instances.iter() {
+                        if let Some(placement) = instance.raster_placement {
+                            placement.logical_rect(RectI::new(instance.x, instance.y, 1, 1))?;
+                        }
                         if !retained_glyph_exists(
                             &self.glyph_ids,
                             &resource_overlay,

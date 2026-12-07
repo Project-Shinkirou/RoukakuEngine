@@ -4,6 +4,7 @@ mod contract;
 mod font_coverage;
 mod layout_engine;
 mod provider;
+mod raster;
 mod resources;
 mod shaping;
 mod validation;

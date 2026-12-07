@@ -178,6 +178,37 @@ pub struct GlyphInstance {
     pub x: i32,
     pub y: i32,
     pub rotation_quadrants: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raster_placement: Option<GlyphRasterPlacement>,
+}
+
+/// Fractional offsets from the integer logical origin, in units of
+/// 1 / scale_units logical pixels. The raster scale is scale_units / 256.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GlyphRasterPlacement {
+    pub scale_units: u16,
+    pub x_remainder: u16,
+    pub y_remainder: u16,
+}
+
+impl GlyphRasterPlacement {
+    pub fn logical_rect(self, rect: RectI) -> Result<[f32; 4], MediaError> {
+        if !(128..=1024).contains(&self.scale_units)
+            || self.x_remainder >= self.scale_units
+            || self.y_remainder >= self.scale_units
+        {
+            return Err(MediaError::message(
+                "ROUKAKU_MEDIA_GLYPH_PLACEMENT: invalid raster placement",
+            ));
+        }
+        let units = f32::from(self.scale_units);
+        Ok([
+            rect.x as f32 + f32::from(self.x_remainder) / units,
+            rect.y as f32 + f32::from(self.y_remainder) / units,
+            rect.width as f32 * 256.0 / units,
+            rect.height as f32 * 256.0 / units,
+        ])
+    }
 }
 
 pub type DrawCommand = SceneCommand;
