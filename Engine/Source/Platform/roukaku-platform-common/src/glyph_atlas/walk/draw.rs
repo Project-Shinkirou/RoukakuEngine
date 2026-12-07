@@ -5,6 +5,7 @@ impl<'a> WalkedScene<'a> {
         command: &'a SceneCommand,
         resources: &'a BTreeMap<String, AtlasResource>,
         frame: &'a SceneFrame,
+        external: &DedicatedTextures,
     ) -> Result<(), PlatformError> {
         macro_rules! resource_get {
             ($id:expr) => {
@@ -12,6 +13,25 @@ impl<'a> WalkedScene<'a> {
                     Some(resource) => resource.as_ref(),
                     None => resources.get($id),
                 }
+            };
+        }
+        macro_rules! external_get {
+            ($id:expr) => {
+                external
+                    .get($id)
+                    .filter(|_| !matches!(self.render_mutations.get($id), Some(None)))
+            };
+        }
+        macro_rules! texture_dimensions {
+            ($id:expr) => {
+                external_get!($id)
+                    .map(|texture| (texture.logical_width, texture.logical_height))
+                    .or_else(|| match resource_get!($id) {
+                        Some(AtlasResource::Texture(texture)) => {
+                            Some((texture.base.width, texture.base.height))
+                        }
+                        _ => None,
+                    })
             };
         }
         match command {
@@ -43,6 +63,7 @@ impl<'a> WalkedScene<'a> {
                     let destination = RectI::new(glyph.x, glyph.y, bitmap.width, bitmap.height);
                     quads.push(DrawQuad {
                         source: QuadSource::Resource {
+                            atlas_only: true,
                             resource_id: Cow::Borrowed(glyph.resource_id.as_str()),
                             source: RectI::new(0, 0, bitmap.width, bitmap.height),
                         },
@@ -95,14 +116,10 @@ impl<'a> WalkedScene<'a> {
                         "sprite identity, opacity, or blend mode is invalid",
                     ));
                 }
-                let texture = resource_get!(texture_id)
-                    .ok_or_else(|| invalid("sprite references a resource that is not live"))?;
-                let AtlasResource::Texture(texture) = texture else {
-                    return Err(invalid("sprite references a non-texture resource"));
-                };
-                let source =
-                    source.unwrap_or(RectI::new(0, 0, texture.base.width, texture.base.height));
-                validate_source_rect(source, texture.base.width, texture.base.height)?;
+                let (width, height) = texture_dimensions!(texture_id)
+                    .ok_or_else(|| invalid("sprite references a texture that is not live"))?;
+                let source = source.unwrap_or(RectI::new(0, 0, width, height));
+                validate_source_rect(source, width, height)?;
                 validate_destination(*destination)?;
                 self.drawn_resources.insert(texture_id);
                 push_quad_run(
@@ -114,6 +131,7 @@ impl<'a> WalkedScene<'a> {
                         blend: *blend,
                         quads: smallvec![DrawQuad {
                             source: QuadSource::Resource {
+                                atlas_only: false,
                                 resource_id: Cow::Borrowed(texture_id.as_str()),
                                 source,
                             },
@@ -197,7 +215,9 @@ impl<'a> WalkedScene<'a> {
                 opacity,
                 blend,
             } => {
-                let mesh_command_started = roukaku_observability::thread_allocation_snapshot();
+                let mesh_command_started = self
+                    .profile_allocations
+                    .then(roukaku_observability::thread_allocation_snapshot);
                 if id.is_empty()
                     || id.len() > 256
                     || !self.run_ids.insert(id)
@@ -233,14 +253,8 @@ impl<'a> WalkedScene<'a> {
                         MeshMaterial2D::ColorTexture | MeshMaterial2D::GlyphMask,
                         Some(resource_id),
                     ) => {
-                        match resource_get!(resource_id) {
-                            Some(AtlasResource::Texture(_)) => {}
-                            Some(AtlasResource::Glyph(_)) => {
-                                return Err(invalid("mesh references a glyph resource as texture"));
-                            }
-                            None => {
-                                return Err(invalid("mesh references a resource that is not live"));
-                            }
+                        if texture_dimensions!(resource_id).is_none() {
+                            return Err(invalid("mesh references a texture that is not live"));
                         }
                         self.drawn_resources.insert(resource_id);
                         Some(resource_id.as_str())
@@ -264,19 +278,21 @@ impl<'a> WalkedScene<'a> {
                     )),
                     transform: current_transform(self.camera, &self.transform_stack),
                 }));
-                let mesh_command_finished = roukaku_observability::thread_allocation_snapshot();
-                self.mesh_command_allocation_bytes =
-                    self.mesh_command_allocation_bytes.saturating_add(
-                        mesh_command_finished
-                            .allocated_bytes
-                            .saturating_sub(mesh_command_started.allocated_bytes),
-                    );
-                self.mesh_command_allocation_count =
-                    self.mesh_command_allocation_count.saturating_add(
-                        mesh_command_finished
-                            .allocation_count
-                            .saturating_sub(mesh_command_started.allocation_count),
-                    );
+                if let Some(mesh_command_started) = mesh_command_started {
+                    let mesh_command_finished = roukaku_observability::thread_allocation_snapshot();
+                    self.mesh_command_allocation_bytes =
+                        self.mesh_command_allocation_bytes.saturating_add(
+                            mesh_command_finished
+                                .allocated_bytes
+                                .saturating_sub(mesh_command_started.allocated_bytes),
+                        );
+                    self.mesh_command_allocation_count =
+                        self.mesh_command_allocation_count.saturating_add(
+                            mesh_command_finished
+                                .allocation_count
+                                .saturating_sub(mesh_command_started.allocation_count),
+                        );
+                }
             }
             SceneCommand::MeshBatch2D {
                 vertices,
@@ -319,18 +335,10 @@ impl<'a> WalkedScene<'a> {
                             MeshMaterial2D::ColorTexture | MeshMaterial2D::GlyphMask,
                             Some(resource_id),
                         ) => {
-                            match resource_get!(resource_id) {
-                                Some(AtlasResource::Texture(_)) => {}
-                                Some(AtlasResource::Glyph(_)) => {
-                                    return Err(invalid(
-                                        "mesh batch references a glyph resource as texture",
-                                    ));
-                                }
-                                None => {
-                                    return Err(invalid(
-                                        "mesh batch references a resource that is not live",
-                                    ));
-                                }
+                            if texture_dimensions!(resource_id).is_none() {
+                                return Err(invalid(
+                                    "mesh batch references a texture that is not live",
+                                ));
                             }
                             self.drawn_resources.insert(resource_id);
                             Some(resource_id.as_str())
@@ -403,16 +411,30 @@ impl<'a> WalkedScene<'a> {
                 validate_draw_identity(id, opacity, *blend, &mut self.run_ids)?;
                 validate_texture_metadata(texture)?;
                 validate_destination(*destination)?;
-                let resource_id = transient_resource_id(
-                    &AtlasResourceView::new(resources, &self.render_mutations),
-                    &mut self.transient_sequence,
-                    "texture",
-                )?;
-                self.render_mutations.insert(
-                    resource_id.clone(),
-                    Some(AtlasResource::texture(texture.clone())),
-                );
-                self.resources_changed = true;
+                let (resource_id, width, height, atlas_only) =
+                    if matches!(command, SceneCommand::Texture { .. })
+                        && let Some(external) = external_get!(id)
+                    {
+                        self.drawn_resources.insert(id);
+                        (
+                            Cow::Borrowed(id.as_str()),
+                            external.logical_width,
+                            external.logical_height,
+                            false,
+                        )
+                    } else {
+                        let resource_id = transient_resource_id(
+                            &AtlasResourceView::new(resources, &self.render_mutations),
+                            &mut self.transient_sequence,
+                            "texture",
+                        )?;
+                        self.render_mutations.insert(
+                            resource_id.clone(),
+                            Some(AtlasResource::texture(texture.clone())),
+                        );
+                        self.resources_changed = true;
+                        (Cow::Owned(resource_id), texture.width, texture.height, true)
+                    };
                 push_quad_run(
                     &mut self.quad_runs,
                     &mut self.draw_runs,
@@ -422,8 +444,9 @@ impl<'a> WalkedScene<'a> {
                         blend: *blend,
                         quads: smallvec![DrawQuad {
                             source: QuadSource::Resource {
-                                resource_id: Cow::Owned(resource_id.clone()),
-                                source: RectI::new(0, 0, texture.width, texture.height),
+                                atlas_only,
+                                resource_id,
+                                source: RectI::new(0, 0, width, height),
                             },
                             destination: *destination,
                             logical_destination: None,
@@ -475,6 +498,7 @@ impl<'a> WalkedScene<'a> {
                         blend: BlendMode::Alpha,
                         quads: smallvec![DrawQuad {
                             source: QuadSource::Resource {
+                                atlas_only: true,
                                 resource_id: image_id,
                                 source: RectI::new(0, 0, texture.width, texture.height),
                             },
@@ -530,6 +554,7 @@ impl<'a> WalkedScene<'a> {
                         blend: *blend,
                         quads: smallvec![DrawQuad {
                             source: QuadSource::Resource {
+                                atlas_only: true,
                                 resource_id: Cow::Owned(resource_id.clone()),
                                 source: RectI::new(0, 0, glyph.width, glyph.height),
                             },
@@ -573,11 +598,11 @@ impl<'a> WalkedScene<'a> {
                     return Err(invalid("crossfade progress must be within 0..=1"));
                 }
                 for texture_id in [previous_texture_id, current_texture_id] {
-                    let Some(AtlasResource::Texture(texture)) = resource_get!(texture_id) else {
+                    let Some((width, height)) = texture_dimensions!(texture_id) else {
                         return Err(invalid("crossfade references a texture that is not live"));
                     };
                     if let Some(source) = source {
-                        validate_source_rect(*source, texture.base.width, texture.base.height)?;
+                        validate_source_rect(*source, width, height)?;
                     }
                     self.drawn_resources.insert(texture_id);
                 }
@@ -667,11 +692,11 @@ impl<'a> WalkedScene<'a> {
                         MeshMaterial2D::ColorTexture | MeshMaterial2D::GlyphMask,
                         Some(resource_id),
                     ) => {
-                        let Some(AtlasResource::Texture(_)) = resource_get!(resource_id) else {
+                        if texture_dimensions!(resource_id).is_none() {
                             return Err(invalid(
                                 "projective mesh references a texture that is not live",
                             ));
-                        };
+                        }
                         self.drawn_resources.insert(resource_id);
                         Some(resource_id.as_str())
                     }

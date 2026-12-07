@@ -40,7 +40,6 @@ pub(super) use surface_core::AndroidHostApp;
 use surface_core::MemoryPackageSource;
 use surface_core::PackageCompletion;
 use surface_core::PackageSourceResource;
-use surface_core::SurfaceCore;
 use surface_core::SurfaceSlot;
 pub(super) use surface_core::create_host;
 #[path = "native_host/process_command.rs"]

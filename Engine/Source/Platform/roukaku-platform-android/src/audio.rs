@@ -102,14 +102,10 @@ impl AudioOutputCallback for MonoCallback {
         output: &mut [f32],
     ) -> DataCallbackResult {
         record_callback_latency(&self.0.consumer, stream, 1, output.len());
-        let filled = self.0.consumer.pop_samples(output);
+        self.0.consumer.fill_output_f32(output);
         let gain = f32::from_bits(self.0.gain_bits.load(Ordering::Relaxed));
-        for sample in &mut output[..filled] {
+        for sample in output {
             *sample *= gain;
-        }
-        output[filled..].fill(0.0);
-        if filled != output.len() {
-            self.0.consumer.record_underflow();
         }
         self.0.audio_wake.notify();
         DataCallbackResult::Continue
@@ -135,31 +131,10 @@ impl AudioOutputCallback for StereoCallback {
     ) -> DataCallbackResult {
         record_callback_latency(&self.0.consumer, stream, 2, output.len() * 2);
         let gain = f32::from_bits(self.0.gain_bits.load(Ordering::Relaxed));
-        let mut scratch = [0.0_f32; 2048];
-        let mut written_frames = 0;
-        while written_frames < output.len() {
-            let requested_frames = (scratch.len() / 2).min(output.len() - written_frames);
-            let requested_samples = requested_frames * 2;
-            let filled = self
-                .0
-                .consumer
-                .pop_samples(&mut scratch[..requested_samples]);
-            let complete_frames = filled / 2;
-            for (target, frame) in output[written_frames..written_frames + complete_frames]
-                .iter_mut()
-                .zip(scratch[..complete_frames * 2].as_chunks::<2>().0.iter())
-            {
-                target.0 = frame[0] * gain;
-                target.1 = frame[1] * gain;
-            }
-            written_frames += complete_frames;
-            if filled != requested_samples {
-                break;
-            }
-        }
-        output[written_frames..].fill((0.0, 0.0));
-        if written_frames != output.len() {
-            self.0.consumer.record_underflow();
+        self.0.consumer.fill_output_stereo_f32(output);
+        for (left, right) in output {
+            *left *= gain;
+            *right *= gain;
         }
         self.0.audio_wake.notify();
         DataCallbackResult::Continue
@@ -195,9 +170,13 @@ impl AndroidAudioResource {
             .chunk_frames
             .checked_mul(usize::from(request.channels))
             .ok_or_else(|| audio_error("audio.open", "audio queue capacity overflows"))?;
-        let chunk_capacity = request.max_buffered_frames.div_ceil(request.chunk_frames);
-        let (producer, consumer, _telemetry) =
-            NativeAudioQueue::create(chunk_capacity, chunk_samples, audio_wake.clone())?;
+        let chunk_capacity = NativeAudioQueue::device_chunk_capacity(&request);
+        let (producer, consumer, _telemetry) = NativeAudioQueue::create_interleaved(
+            chunk_capacity,
+            chunk_samples,
+            usize::from(request.channels),
+            audio_wake.clone(),
+        )?;
         let disconnected = Arc::new(AtomicBool::new(false));
         let gain_bits = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
         let callback_state = CallbackState {

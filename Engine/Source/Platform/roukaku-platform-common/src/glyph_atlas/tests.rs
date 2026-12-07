@@ -395,3 +395,248 @@ fn initial_and_incremental_atlas_slots_keep_disjoint_sampling_guards() {
     packed.placements.insert("next".to_owned(), next);
     assert_padded_slots_disjoint(&packed);
 }
+
+#[test]
+fn atlas_view_routes_only_large_retained_color_textures_outside_the_atlas() {
+    let resources = BTreeMap::from([
+        ("background".into(), sized_texture(800, 600)),
+        ("strip".into(), sized_texture(1, 512)),
+        ("small".into(), sized_texture(511, 511)),
+        (
+            "roukaku..mask.image.dissolve".into(),
+            sized_texture(800, 600),
+        ),
+    ]);
+    let mutations = ResourceMutationJournal::new();
+    let view = AtlasResourceView::new(&resources, &mutations).atlas_only();
+    assert_eq!(view.len(), 2);
+    assert!(view.contains_key("small"));
+    assert!(view.contains_key("roukaku..mask.image.dissolve"));
+    assert!(!view.contains_key("background"));
+    assert!(!view.contains_key("strip"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dedicated_updates_and_external_overrides_render_in_logical_coordinates() {
+    use super::{RectI, SceneCommand, SceneFrame, WgpuGlyphAtlasRenderer};
+    use crate::WgpuSharedSceneRenderer;
+    use roukaku_media_core::BlendMode;
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+        eprintln!("skipping GPU scene test: no wgpu adapter available");
+        return;
+    };
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let scene = |commands| SceneFrame {
+        sequence: 1,
+        width: 1,
+        height: 1,
+        clear_rgba: [0; 4],
+        commands,
+        semantics: None,
+    };
+    let sprite = |source| SceneCommand::Sprite {
+        id: "draw".into(),
+        texture_id: "image".into(),
+        source,
+        destination: RectI::new(0, 0, 1, 1),
+        opacity: 1.0,
+        blend: BlendMode::Opaque,
+    };
+    let release = || SceneCommand::ReleaseResource {
+        resource_id: "image".into(),
+    };
+    let upload = || SceneCommand::UploadTexture {
+        resource_id: "image".into(),
+        frame: TextureFrame::from_vec(512, 1, [255, 0, 0, 255].repeat(512)).unwrap(),
+    };
+    let mut renderer = WgpuGlyphAtlasRenderer::new(&device);
+    let read_pixel = |texture: &wgpu::Texture| {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 4,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: Default::default(),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit([encoder.finish()]);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                sender.send(result).unwrap()
+            });
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        receiver.recv().unwrap().unwrap();
+        let mapped = buffer.slice(..).get_mapped_range().unwrap();
+        <[u8; 4]>::try_from(&mapped[..]).unwrap()
+    };
+    let empty = renderer.render(&device, &queue, &scene(vec![])).unwrap();
+    renderer.commit(empty);
+    let patch = |rgba: [u8; 4]| SceneCommand::UpdateTextureRegion {
+        resource_id: "image".into(),
+        x: 20,
+        y: 0,
+        width: 1,
+        height: 1,
+        rgba8: rgba.to_vec().into(),
+    };
+    let prepared = renderer
+        .render(
+            &device,
+            &queue,
+            &scene(vec![
+                SceneCommand::UploadTexture {
+                    resource_id: "atlas-image".into(),
+                    frame: TextureFrame::from_vec(1, 1, vec![255; 4]).unwrap(),
+                },
+                upload(),
+                patch([0, 255, 0, 255]),
+                sprite(Some(RectI::new(20, 0, 1, 1))),
+            ]),
+        )
+        .unwrap();
+    assert_eq!(read_pixel(&renderer.commit(prepared)), [0, 255, 0, 255]);
+    assert!(renderer.dedicated_textures.contains_key("image"));
+    assert!(
+        !renderer
+            .atlas
+            .as_ref()
+            .unwrap()
+            .packed
+            .placements
+            .contains_key("image")
+    );
+    let prepared = renderer
+        .render(
+            &device,
+            &queue,
+            &scene(vec![
+                patch([0, 0, 255, 255]),
+                sprite(Some(RectI::new(20, 0, 1, 1))),
+            ]),
+        )
+        .unwrap();
+    assert!(matches!(
+        prepared.atlas_update,
+        super::PreparedAtlasUpdate::None
+    ));
+    assert_eq!(renderer.last_upload_bytes(), 4);
+    assert_eq!(read_pixel(&renderer.commit(prepared)), [0, 0, 255, 255]);
+    let prepared = renderer
+        .render(&device, &queue, &scene(vec![release()]))
+        .unwrap();
+    renderer.commit(prepared);
+    assert!(!renderer.dedicated_textures.contains_key("image"));
+
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let texture = |width, usage| {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+    };
+    let external = texture(
+        8,
+        wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+    );
+    queue.write_texture(
+        external.as_image_copy(),
+        &[[255, 255, 0, 255].repeat(6), [0, 0, 255, 255].repeat(2)].concat(),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(32),
+            rows_per_image: Some(1),
+        },
+        external.size(),
+    );
+    let target = texture(
+        1,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+    );
+    let view = target.create_view(&Default::default());
+    let mut shared = WgpuSharedSceneRenderer::new(&device, format);
+    shared.set_external_texture(&device, "image", external.clone(), 4, 1);
+    assert!(shared.has_external_texture("image"));
+    // The last quarter of the logical image addresses the last two GPU texels.
+    let crop = || sprite(Some(RectI::new(3, 0, 1, 1)));
+    shared
+        .render(&device, &queue, &scene(vec![crop()]), &view)
+        .unwrap();
+    assert_eq!(read_pixel(&target), [0, 0, 255, 255]);
+    shared
+        .render(&device, &queue, &scene(vec![upload(), crop()]), &view)
+        .unwrap();
+    assert_eq!(read_pixel(&target), [0, 0, 255, 255]);
+    let rect = || SceneCommand::Rect {
+        id: "overlay".into(),
+        x: 0,
+        y: 0,
+        width: 1,
+        height: 1,
+        rgba: [0, 255, 0, 255],
+    };
+    let mask = |phase| SceneCommand::MaskReveal {
+        id: "transition".into(),
+        frame: TextureFrame::from_vec(1, 1, vec![255, 0, 0, 255]).unwrap(),
+        mask: TextureFrame::from_vec(1, 1, vec![255, 255, 255, 255]).unwrap(),
+        destination: RectI::new(0, 0, 1, 1),
+        mode: roukaku_media_core::MaskRevealMode::Threshold,
+        phase,
+        opacity: 1.0,
+    };
+    for (commands, expected) in [
+        (vec![rect(), crop()], [0, 0, 255, 255]),
+        (vec![crop(), rect()], [0, 255, 0, 255]),
+        (vec![crop(), mask(0.0)], [0, 0, 255, 255]),
+        (vec![crop(), mask(256.0)], [255, 0, 0, 255]),
+    ] {
+        shared
+            .render(&device, &queue, &scene(commands), &view)
+            .unwrap();
+        assert_eq!(read_pixel(&target), expected);
+    }
+    assert!(shared.remove_external_texture("image"));
+    assert!(!shared.remove_external_texture("image"));
+    shared
+        .render(&device, &queue, &scene(vec![crop()]), &view)
+        .unwrap();
+    assert_eq!(read_pixel(&target), [255, 0, 0, 255]);
+    shared.set_external_texture(&device, "image", external.clone(), 4, 1);
+    shared
+        .render(&device, &queue, &scene(vec![release()]), &view)
+        .unwrap();
+    assert!(!shared.has_external_texture("image"));
+    shared.set_external_texture(&device, "image", external.clone(), 4, 1);
+    shared
+        .render(&device, &queue, &scene(vec![release()]), &view)
+        .unwrap();
+    assert!(!shared.has_external_texture("image"));
+    shared.set_external_texture(&device, "image", external, 4, 1);
+    shared.clear_external_textures();
+    assert!(!shared.has_external_texture("image"));
+}

@@ -74,6 +74,9 @@ impl WgpuGlyphAtlasRenderer {
         let (layout, linear_sampler, nearest_sampler, pipelines) = create_pipelines(device);
         Self {
             resources: BTreeMap::new(),
+            dedicated_textures: DedicatedTextures::new(),
+            external_textures: DedicatedTextures::new(),
+            restore_dedicated_textures: false,
             atlas: None,
             layout,
             linear_sampler,
@@ -123,6 +126,9 @@ impl WgpuGlyphAtlasRenderer {
                 side,
             )
         });
+        self.dedicated_textures.clear();
+        self.external_textures.clear();
+        self.restore_dedicated_textures = true;
         self.output = None;
         self.depth_target = None;
         self.vertex_buffer = None;
@@ -147,13 +153,14 @@ impl WgpuGlyphAtlasRenderer {
         queue: &wgpu::Queue,
         frame: &SceneFrame,
     ) -> Result<PreparedGlyphFrame, PlatformError> {
-        let (texture, resource_mutations, atlas_update, cpu_profile) =
+        let (texture, resource_mutations, atlas_update, cpu_profile, dedicated_uploads) =
             self.render_internal(device, queue, frame, true, None, None)?;
         Ok(PreparedGlyphFrame {
             texture,
             cpu_profile,
             resource_mutations,
             atlas_update,
+            dedicated_uploads,
         })
     }
 
@@ -164,21 +171,23 @@ impl WgpuGlyphAtlasRenderer {
         frame: &SceneFrame,
         queries: GlyphProfileQueries<'_>,
     ) -> Result<PreparedGlyphFrame, PlatformError> {
-        let (texture, resource_mutations, atlas_update, cpu_profile) = self.render_internal(
-            device,
-            queue,
-            frame,
-            true,
-            queries
-                .atlas_upload
-                .map(|(begin, end)| (queries.query_set, begin, end)),
-            Some((queries.query_set, queries.scene.0, queries.scene.1)),
-        )?;
+        let (texture, resource_mutations, atlas_update, cpu_profile, dedicated_uploads) = self
+            .render_internal(
+                device,
+                queue,
+                frame,
+                true,
+                queries
+                    .atlas_upload
+                    .map(|(begin, end)| (queries.query_set, begin, end)),
+                Some((queries.query_set, queries.scene.0, queries.scene.1)),
+            )?;
         Ok(PreparedGlyphFrame {
             texture,
             cpu_profile,
             resource_mutations,
             atlas_update,
+            dedicated_uploads,
         })
     }
 
@@ -189,10 +198,16 @@ impl WgpuGlyphAtlasRenderer {
         frame: &SceneFrame,
     ) -> Result<wgpu::Texture, PlatformError> {
         self.render_internal(device, queue, frame, false, None, None)
-            .map(|(texture, _, _, _)| texture)
+            .map(|(texture, _, _, _, dedicated_uploads)| {
+                self.dedicated_textures.extend(dedicated_uploads);
+                self.restore_dedicated_textures = false;
+                texture
+            })
     }
 
     pub(crate) fn commit(&mut self, prepared: PreparedGlyphFrame) -> wgpu::Texture {
+        self.dedicated_textures.extend(prepared.dedicated_uploads);
+        self.restore_dedicated_textures = false;
         for (resource_id, resource) in prepared.resource_mutations {
             match resource {
                 Some(resource) => {
@@ -200,6 +215,8 @@ impl WgpuGlyphAtlasRenderer {
                 }
                 None => {
                     self.resources.remove(&resource_id);
+                    self.dedicated_textures.remove(&resource_id);
+                    self.external_textures.remove(&resource_id);
                 }
             }
         }
@@ -242,7 +259,12 @@ impl WgpuGlyphAtlasRenderer {
             u64::from(output.width) * u64::from(output.height) * 4
         });
         let depth = self.depth_target.as_ref().map_or(0, DepthTarget::bytes);
-        self.atlas_bytes() + output + depth + self.vertex_capacity
+        let dedicated = self
+            .dedicated_textures
+            .values()
+            .map(|entry| u64::from(entry.texture.width()) * u64::from(entry.texture.height()) * 4)
+            .sum::<u64>();
+        self.atlas_bytes() + output + depth + self.vertex_capacity + dedicated
     }
 
     pub(crate) fn atlas_bytes(&self) -> u64 {

@@ -23,42 +23,32 @@ pub(crate) fn update_gpu_atlas(
         .map(|(index, page)| AtlasAllocatorState::new(index, page))
         .collect::<SmallVec<[_; 1]>>();
     let mut placement_mutations = AtlasPlacementJournal::new();
-    for stale_id in current
-        .packed
-        .placements
-        .keys()
-        .filter(|id| !old_resources.contains_key(*id))
-        .cloned()
-        .collect::<Vec<_>>()
-    {
-        let placement = *current
-            .packed
-            .placements
-            .get(&stale_id)
-            .ok_or_else(|| invalid("stale resource has no atlas placement"))?;
-        release_pending_atlas_slot(&mut allocators[placement.page], placement)?;
-        placement_mutations.insert(stale_id, None);
-    }
-    for resource_id in old_resources.keys() {
-        if !new_resources.contains_key(resource_id) {
-            let placement = *current
-                .packed
-                .placements
-                .get(resource_id)
-                .ok_or_else(|| invalid("released resource has no atlas placement"))?;
+    for (id, &placement) in &current.packed.placements {
+        if !old_resources.contains_key(id) {
             release_pending_atlas_slot(&mut allocators[placement.page], placement)?;
-            placement_mutations.insert(resource_id.clone(), None);
+            placement_mutations.insert(id.clone(), None);
+        }
+    }
+    for (id, resource) in new_resources.mutations {
+        if resource.is_none()
+            && old_resources.contains_key(id)
+            && let Some(&placement) = current.packed.placements.get(id)
+        {
+            release_pending_atlas_slot(&mut allocators[placement.page], placement)?;
+            placement_mutations.insert(id.clone(), None);
         }
     }
     let uploads = new_resources
-        .iter()
+        .mutations
+        .keys()
+        .filter_map(|id| new_resources.get(id).map(|resource| (id, resource)))
         .filter(|(id, resource)| {
             old_resources.get(*id) != Some(*resource)
                 && !texture_region_uploads
                     .iter()
                     .any(|upload| upload.resource_id == id.as_str())
         })
-        .collect::<Vec<_>>();
+        .collect::<SmallVec<[_; 16]>>();
     for (resource_id, resource) in &uploads {
         // Transient ids may be reused by the next frame. Their old placement
         // was released above; consult the pending removal before reusing it.

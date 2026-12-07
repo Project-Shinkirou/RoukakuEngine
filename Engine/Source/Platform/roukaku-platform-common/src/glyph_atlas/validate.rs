@@ -5,10 +5,10 @@ use roukaku_media_core::{
 use roukaku_platform::{PlatformError, PlatformErrorCode};
 use std::{sync::Arc, time::Instant};
 
-pub(crate) fn profiled_elapsed_ns(enabled: bool, started: Instant) -> Result<u64, PlatformError> {
-    if !enabled {
+pub(crate) fn profiled_elapsed_ns(started: Option<Instant>) -> Result<u64, PlatformError> {
+    let Some(started) = started else {
         return Ok(0);
-    }
+    };
     started
         .elapsed()
         .as_nanos()

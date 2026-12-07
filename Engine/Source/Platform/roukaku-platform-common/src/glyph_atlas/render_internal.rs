@@ -11,13 +11,33 @@ impl WgpuGlyphAtlasRenderer {
         timestamp_query: Option<(&wgpu::QuerySet, u32, u32)>,
     ) -> Result<PreparedRender, PlatformError> {
         let profile_cpu = timestamp_query.is_some();
-        let command_started = Instant::now();
-        let engine_allocation_before = roukaku_observability::thread_allocation_snapshot();
+        let profile_allocations = profile_cpu || tracing::enabled!(tracing::Level::DEBUG);
+        let allocation_snapshot = || {
+            if profile_allocations {
+                roukaku_observability::thread_allocation_snapshot()
+            } else {
+                roukaku_observability::ThreadAllocationSnapshot {
+                    allocated_bytes: 0,
+                    allocation_count: 0,
+                }
+            }
+        };
+        let command_started = profile_cpu.then(Instant::now);
+        let engine_allocation_before = allocation_snapshot();
         validate_scene_resource_payloads(&frame.commands)?;
-        let resource_validation_allocation = roukaku_observability::thread_allocation_snapshot();
-        let mut walked = walk::WalkedScene::new(self.atlas.is_none(), self.default_compositing);
-        let command_setup_allocation = roukaku_observability::thread_allocation_snapshot();
-        walked.consume(&self.resources, frame, apply_mutations)?;
+        let resource_validation_allocation = allocation_snapshot();
+        let mut walked = walk::WalkedScene::new(
+            self.atlas.is_none(),
+            self.default_compositing,
+            profile_allocations,
+        );
+        let command_setup_allocation = allocation_snapshot();
+        walked.consume(
+            &self.resources,
+            frame,
+            &self.external_textures,
+            apply_mutations,
+        )?;
         let walk::WalkedScene {
             render_mutations,
             committed_mutations,
@@ -36,11 +56,13 @@ impl WgpuGlyphAtlasRenderer {
             mesh_command_allocation_count,
             ..
         } = walked;
-        let command_walk_allocation = roukaku_observability::thread_allocation_snapshot();
+        let command_walk_allocation = allocation_snapshot();
         let resource_view = AtlasResourceView::new(&self.resources, &render_mutations);
-        validate_resource_budget(&resource_view)?;
-        let command_ns = profiled_elapsed_ns(profile_cpu, command_started)?;
-        let command_allocation_after = roukaku_observability::thread_allocation_snapshot();
+        if !render_mutations.is_empty() {
+            validate_resource_budget(&resource_view)?;
+        }
+        let command_ns = profiled_elapsed_ns(command_started)?;
+        let command_allocation_after = allocation_snapshot();
         let command_allocation_bytes = command_allocation_after
             .allocated_bytes
             .saturating_sub(engine_allocation_before.allocated_bytes);
@@ -93,8 +115,25 @@ impl WgpuGlyphAtlasRenderer {
         self.last_command_allocation_bytes = command_allocation_bytes;
         self.last_command_allocation_breakdown = Some(command_allocation_breakdown);
 
-        let atlas_started = Instant::now();
-        let (atlas_update, upload_bytes) = if resources_changed {
+        let atlas_started = profile_cpu.then(Instant::now);
+        let (dedicated_uploads, dedicated_bytes) =
+            self.prepare_dedicated_uploads(device, queue, &resource_view)?;
+        let atlas_resources =
+            AtlasResourceView::new(&self.resources, &render_mutations).atlas_only();
+        let atlas_regions: SmallVec<[_; 16]> = texture_region_uploads
+            .iter()
+            .copied()
+            .filter(|upload| atlas_resources.contains_key(upload.resource_id))
+            .collect();
+        let atlas_changed = resources_changed
+            && (self.atlas.is_none()
+                || render_mutations.iter().any(|(id, resource)| {
+                    resource
+                        .as_ref()
+                        .or_else(|| self.resources.get(id))
+                        .is_some_and(|resource| !uses_dedicated_texture(id, resource))
+                }));
+        let (atlas_update, upload_bytes) = if atlas_changed || atlas_upload_query.is_some() {
             if atlas_upload_query.is_some() {
                 device
                     .poll(wgpu::PollType::Poll)
@@ -113,8 +152,8 @@ impl WgpuGlyphAtlasRenderer {
                 },
                 self.atlas.as_ref(),
                 &self.resources,
-                &resource_view,
-                &texture_region_uploads,
+                &atlas_resources,
+                &atlas_regions,
                 &mut self.atlas_upload_pixels,
             );
             if atlas_upload_query.is_some() {
@@ -124,13 +163,13 @@ impl WgpuGlyphAtlasRenderer {
         } else {
             (PreparedAtlasUpdate::None, 0)
         };
-        let atlas_ns = profiled_elapsed_ns(profile_cpu, atlas_started)?;
-        let atlas_allocation_after = roukaku_observability::thread_allocation_snapshot();
+        let atlas_ns = profiled_elapsed_ns(atlas_started)?;
+        let atlas_allocation_after = allocation_snapshot();
         self.last_atlas_allocation_bytes = atlas_allocation_after
             .allocated_bytes
             .saturating_sub(command_allocation_after.allocated_bytes);
-        self.last_upload_bytes = upload_bytes;
-        let (active_atlas, placement_view) = match &atlas_update {
+        self.last_upload_bytes = upload_bytes + dedicated_bytes;
+        let (active_atlas, mut placement_view) = match &atlas_update {
             PreparedAtlasUpdate::None => {
                 let atlas = self
                     .atlas
@@ -152,7 +191,22 @@ impl WgpuGlyphAtlasRenderer {
                 )
             }
         };
-        let geometry_started = Instant::now();
+        let mut standalone: SmallVec<[(&str, &DedicatedGpuTexture); 16]> = SmallVec::new();
+        for (id, texture) in self.dedicated_textures.iter().chain(&dedicated_uploads) {
+            if !self.external_textures.contains_key(id)
+                && !matches!(render_mutations.get(id), Some(None))
+            {
+                standalone.push((id, texture));
+            }
+        }
+        for (id, texture) in &self.external_textures {
+            if !matches!(render_mutations.get(id), Some(None)) {
+                standalone.push((id, texture));
+            }
+        }
+        standalone.sort_unstable_by_key(|&(id, _)| id);
+        placement_view.dedicated = &standalone;
+        let geometry_started = profile_cpu.then(Instant::now);
         self.vertex_bytes.clear();
         self.draw_batches.clear();
         build_vertices(
@@ -160,7 +214,6 @@ impl WgpuGlyphAtlasRenderer {
             &quad_runs,
             &draw_runs,
             &placement_view,
-            &resource_view,
             &mut self.vertex_bytes,
             &mut self.draw_batches,
         )?;
@@ -184,8 +237,8 @@ impl WgpuGlyphAtlasRenderer {
                     .prepare_projective(device, batch.compositing, blend, depth);
             }
         }
-        let geometry_ns = profiled_elapsed_ns(profile_cpu, geometry_started)?;
-        let engine_allocation_after = roukaku_observability::thread_allocation_snapshot();
+        let geometry_ns = profiled_elapsed_ns(geometry_started)?;
+        let engine_allocation_after = allocation_snapshot();
         self.last_geometry_allocation_bytes = engine_allocation_after
             .allocated_bytes
             .saturating_sub(atlas_allocation_after.allocated_bytes);
@@ -195,7 +248,15 @@ impl WgpuGlyphAtlasRenderer {
         self.last_engine_allocation_count = engine_allocation_after
             .allocation_count
             .saturating_sub(engine_allocation_before.allocation_count);
-        let vertex_upload_started = Instant::now();
+        for upload in &texture_region_uploads {
+            if let Some(texture) = self.dedicated_textures.get(upload.resource_id)
+                && resource_view.contains_key(upload.resource_id)
+            {
+                dedicated::write_dedicated_region(queue, texture, upload);
+                self.last_upload_bytes += upload.rgba8.len() as u64;
+            }
+        }
+        let vertex_upload_started = profile_cpu.then(Instant::now);
         if !self.vertex_bytes.is_empty() {
             let required = self.vertex_bytes.len() as u64;
             let mut vertex_buffer_recreated = false;
@@ -234,42 +295,41 @@ impl WgpuGlyphAtlasRenderer {
                     .extend_from_slice(&self.vertex_bytes);
             }
         }
-        let vertex_upload_ns = profiled_elapsed_ns(profile_cpu, vertex_upload_started)?;
-        let render_submit_started = Instant::now();
+        let vertex_upload_ns = profiled_elapsed_ns(vertex_upload_started)?;
+        let render_submit_started = profile_cpu.then(Instant::now);
         if self.output.as_ref().is_none_or(|output| {
             output.width != frame.width
                 || output.height != frame.height
                 || output.compositing != compositing
         }) {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("roukaku-glyph-output"),
+                size: wgpu::Extent3d {
+                    width: frame.width,
+                    height: frame.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: scene_target_format(compositing),
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
             self.output = Some(CachedOutput {
                 width: frame.width,
                 height: frame.height,
                 compositing,
-                texture: device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("roukaku-glyph-output"),
-                    size: wgpu::Extent3d {
-                        width: frame.width,
-                        height: frame.height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: scene_target_format(compositing),
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                }),
+                view: texture.create_view(&Default::default()),
+                texture,
             });
         }
         let output = self
             .output
             .as_ref()
-            .ok_or_else(|| invalid("glyph output texture is unavailable"))?
-            .texture
-            .clone();
-        let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
+            .ok_or_else(|| invalid("glyph output texture is unavailable"))?;
         let depth_view = self
             .draw_batches
             .iter()
@@ -343,7 +403,7 @@ impl WgpuGlyphAtlasRenderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("roukaku-glyph-render-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &output_view,
+                    view: &output.view,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: color_load,
@@ -360,25 +420,31 @@ impl WgpuGlyphAtlasRenderer {
                 continue;
             };
             for batch in &self.draw_batches[start..end] {
-                pass.set_bind_group(
-                    0,
-                    active_atlas.bind_group(
-                        batch.page,
-                        batch.secondary_page,
-                        batch.compositing,
-                        batch.texture_filter,
-                    ),
-                    &[],
-                );
+                let bind_group = |page: usize, mask_page| {
+                    let atlas_pages = active_atlas.packed.pages.len();
+                    if page >= atlas_pages {
+                        standalone[page - atlas_pages]
+                            .1
+                            .bind_group(batch.compositing, batch.texture_filter)
+                    } else {
+                        active_atlas.bind_group(
+                            page,
+                            mask_page,
+                            batch.compositing,
+                            batch.texture_filter,
+                        )
+                    }
+                };
+                let mask_page = if matches!(batch.pipeline, BatchPipeline::Mask(_)) {
+                    batch.secondary_page
+                } else {
+                    batch.page
+                };
+                pass.set_bind_group(0, bind_group(batch.page, mask_page), &[]);
                 if batch.pipeline == BatchPipeline::Crossfade {
                     pass.set_bind_group(
                         1,
-                        active_atlas.bind_group(
-                            batch.secondary_page,
-                            batch.secondary_page,
-                            batch.compositing,
-                            batch.texture_filter,
-                        ),
+                        bind_group(batch.secondary_page, batch.secondary_page),
                         &[],
                     );
                 }
@@ -393,15 +459,16 @@ impl WgpuGlyphAtlasRenderer {
                 pass.draw(0..batch.vertex_count, 0..1);
             }
         }
+        drop(standalone);
         let command_buffer = encoder.finish();
-        let render_encode_ns = profiled_elapsed_ns(profile_cpu, render_submit_started)?;
-        let queue_submit_started = Instant::now();
+        let render_encode_ns = profiled_elapsed_ns(render_submit_started)?;
+        let queue_submit_started = profile_cpu.then(Instant::now);
         queue.submit([command_buffer]);
-        let queue_submit_ns = profiled_elapsed_ns(profile_cpu, queue_submit_started)?;
+        let queue_submit_ns = profiled_elapsed_ns(queue_submit_started)?;
         self.last_draw_calls = self.draw_batches.len() as u64;
-        let render_submit_ns = profiled_elapsed_ns(profile_cpu, render_submit_started)?;
+        let render_submit_ns = profiled_elapsed_ns(render_submit_started)?;
         Ok((
-            output,
+            output.texture.clone(),
             committed_mutations,
             atlas_update,
             GlyphCpuProfile {
@@ -413,6 +480,7 @@ impl WgpuGlyphAtlasRenderer {
                 queue_submit_ns,
                 render_submit_ns,
             },
+            dedicated_uploads,
         ))
     }
 }

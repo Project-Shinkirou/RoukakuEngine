@@ -25,3 +25,6 @@ use is_device_lost::upload_frame;
 pub use is_device_lost::wgpu_device_recovery_events;
 pub use is_device_lost::wgpu_recovery_events;
 use is_device_lost::write_frame_pixels;
+
+mod shared_scene_renderer;
+pub use shared_scene_renderer::WgpuSharedSceneRenderer;

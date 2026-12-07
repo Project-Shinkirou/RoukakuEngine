@@ -26,9 +26,14 @@ pub(super) struct WalkedScene<'a> {
     pub(super) mesh_command_allocation_bytes: u64,
     pub(super) mesh_command_allocation_count: u64,
     pub(super) default_compositing: SceneCompositing2D,
+    profile_allocations: bool,
 }
 impl<'a> WalkedScene<'a> {
-    pub(super) fn new(atlas_missing: bool, default_compositing: SceneCompositing2D) -> Self {
+    pub(super) fn new(
+        atlas_missing: bool,
+        default_compositing: SceneCompositing2D,
+        profile_allocations: bool,
+    ) -> Self {
         Self {
             render_mutations: ResourceMutationJournal::new(),
             committed_mutations: ResourceMutationJournal::new(),
@@ -39,6 +44,7 @@ impl<'a> WalkedScene<'a> {
             run_ids: SceneIdSet::default(),
             drawn_resources: SceneIdSet::default(),
             default_compositing,
+            profile_allocations,
             quad_runs: SmallVec::new(),
             draw_runs: SmallVec::new(),
             clip_stack: SmallVec::new(),
@@ -58,6 +64,7 @@ impl<'a> WalkedScene<'a> {
         &mut self,
         resources: &'a BTreeMap<String, AtlasResource>,
         frame: &'a SceneFrame,
+        external: &DedicatedTextures,
         apply_mutations: bool,
     ) -> Result<(), PlatformError> {
         // Keep only masks used by this scene. Their pixels stay resident while
@@ -85,8 +92,8 @@ impl<'a> WalkedScene<'a> {
             }
         }
         for command in &frame.commands {
-            if !self.apply_control(command, resources, frame, apply_mutations)? {
-                self.apply_draw(command, resources, frame)?;
+            if !self.apply_control(command, resources, frame, external, apply_mutations)? {
+                self.apply_draw(command, resources, frame, external)?;
             }
         }
         if !self.pixel_masks.is_empty()

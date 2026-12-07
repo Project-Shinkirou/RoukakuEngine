@@ -73,7 +73,6 @@ fn projective_color(rgba: [f32; 4], opacity: f32, compositing: SceneCompositing2
 pub(super) fn push_projective_vertices(
     run: &ProjectiveMeshRun<'_>,
     atlas: &AtlasPlacementView<'_>,
-    resources: &AtlasResourceView<'_>,
     frame: &SceneFrame,
     untextured_page: usize,
     bytes: &mut Vec<u8>,
@@ -81,13 +80,10 @@ pub(super) fn push_projective_vertices(
     let texture_mapping = run
         .texture_id
         .map(|resource_id| {
-            let resource = resources
-                .get(resource_id)
-                .ok_or_else(|| invalid("projective mesh texture resource is missing"))?;
             let placement = atlas
                 .get(resource_id)
                 .ok_or_else(|| invalid("projective mesh texture has no atlas placement"))?;
-            Ok::<_, PlatformError>((placement, resource.width(), resource.height()))
+            Ok::<_, PlatformError>((placement, placement.width, placement.height))
         })
         .transpose()?;
     let page = texture_mapping.map_or(untextured_page, |(placement, _, _)| placement.page);

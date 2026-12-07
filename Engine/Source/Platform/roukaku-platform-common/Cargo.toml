@@ -44,3 +44,6 @@ reqwest = { workspace = true, features = ["rustls"] }
 futures-util.workspace = true
 tokio.workspace = true
 url.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true

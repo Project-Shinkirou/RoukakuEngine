@@ -109,3 +109,6 @@ mod push_quad_run;
 use push_quad_run::push_quad_run;
 pub(crate) use push_quad_run::{BatchPipeline, DrawBatch};
 mod render_internal;
+
+mod dedicated;
+use dedicated::{DedicatedGpuTexture, DedicatedTextures, uses_dedicated_texture};

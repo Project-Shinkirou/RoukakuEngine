@@ -7,7 +7,6 @@ pub(crate) fn build_vertices(
     quad_runs: &[DrawRun],
     runs: &[DrawPrimitive],
     atlas: &AtlasPlacementView<'_>,
-    resources: &AtlasResourceView<'_>,
     bytes: &mut Vec<u8>,
     batches: &mut Vec<DrawBatch>,
 ) -> Result<(), PlatformError> {
@@ -72,8 +71,7 @@ pub(crate) fn build_vertices(
                 batch.vertex_count = 6;
             }
             DrawPrimitive::ProjectiveMesh(run) => {
-                let (count, page) =
-                    push_projective_vertices(run, atlas, resources, frame, last_page, bytes)?;
+                let (count, page) = push_projective_vertices(run, atlas, frame, last_page, bytes)?;
                 batch.page = page;
                 batch.secondary_page = page;
                 batch.vertex_count = count;
@@ -84,8 +82,7 @@ pub(crate) fn build_vertices(
                 let mask_placement = mask_params
                     .map(|params| {
                         atlas
-                            .get(params.mask_resource.as_ref())
-                            .copied()
+                            .get_for_quad(params.mask_resource.as_ref(), true)
                             .ok_or_else(|| invalid("mask resource has no atlas placement"))
                     })
                     .transpose()?;
@@ -95,8 +92,12 @@ pub(crate) fn build_vertices(
                     .quads
                     .iter()
                     .find_map(|quad| match &quad.source {
-                        QuadSource::Resource { resource_id, .. } => atlas
-                            .get(resource_id.as_ref())
+                        QuadSource::Resource {
+                            resource_id,
+                            atlas_only,
+                            ..
+                        } => atlas
+                            .get_for_quad(resource_id.as_ref(), *atlas_only)
                             .map(|placement| placement.page),
                         QuadSource::White => None,
                     })
@@ -137,9 +138,10 @@ pub(crate) fn build_vertices(
                         QuadSource::Resource {
                             resource_id,
                             source,
+                            atlas_only,
                         } => Some((
                             atlas
-                                .get(resource_id.as_ref())
+                                .get_for_quad(resource_id.as_ref(), *atlas_only)
                                 .ok_or_else(|| invalid("draw resource has no atlas placement"))?,
                             source,
                         )),
@@ -218,13 +220,10 @@ pub(crate) fn build_vertices(
                     .texture_id
                     .as_ref()
                     .map(|resource_id| {
-                        let resource = resources
-                            .get(resource_id)
-                            .ok_or_else(|| invalid("mesh texture resource is missing"))?;
                         let placement = atlas
                             .get(resource_id)
                             .ok_or_else(|| invalid("mesh texture has no atlas placement"))?;
-                        Ok::<_, PlatformError>((placement, resource.width(), resource.height()))
+                        Ok::<_, PlatformError>((placement, placement.width, placement.height))
                     })
                     .transpose()?;
                 batch.page = texture_mapping.map_or(last_page, |(placement, _, _)| placement.page);
@@ -272,7 +271,9 @@ pub(crate) fn build_vertices(
             }
         }
         if batch.vertex_count > 0 {
-            last_page = batch.page;
+            if batch.page < atlas.packed.pages.len() {
+                last_page = batch.page;
+            }
             batches.push(batch);
         }
     }
@@ -413,7 +414,7 @@ pub(crate) fn transient_resource_id(
         *sequence = sequence
             .checked_add(1)
             .ok_or_else(|| invalid("transient scene resource sequence overflowed"))?;
-        let id = format!("roukaku.transient.{kind}.{sequence}");
+        let id = format!("roukaku..transient.{kind}.{sequence}");
         if !resources.contains_key(&id) {
             return Ok(id);
         }

@@ -5,6 +5,7 @@ impl<'a> WalkedScene<'a> {
         command: &'a SceneCommand,
         resources: &BTreeMap<String, AtlasResource>,
         frame: &'a SceneFrame,
+        external: &DedicatedTextures,
         apply_mutations: bool,
     ) -> Result<bool, PlatformError> {
         macro_rules! resource_get {
@@ -144,7 +145,10 @@ impl<'a> WalkedScene<'a> {
                             "glyph resource cannot be released after use in the same frame",
                         ));
                     }
-                    if !resource_contains!(resource_id) {
+                    if !resource_contains!(resource_id)
+                        && (!external.contains_key(resource_id)
+                            || self.render_mutations.contains_key(resource_id))
+                    {
                         return Err(invalid("glyph release references an unknown resource"));
                     }
                     self.render_mutations.insert(resource_id.clone(), None);

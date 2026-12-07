@@ -31,6 +31,9 @@ pub(super) const VERTEX_STRIDE: wgpu::BufferAddress = 52;
 
 pub(crate) struct WgpuGlyphAtlasRenderer {
     pub(super) resources: BTreeMap<String, AtlasResource>,
+    pub(super) dedicated_textures: DedicatedTextures,
+    pub(super) external_textures: DedicatedTextures,
+    pub(super) restore_dedicated_textures: bool,
     pub(super) atlas: Option<GpuAtlas>,
     pub(super) layout: wgpu::BindGroupLayout,
     pub(super) linear_sampler: wgpu::Sampler,
@@ -65,6 +68,7 @@ pub(crate) struct CachedOutput {
     pub(super) height: u32,
     pub(super) compositing: SceneCompositing2D,
     pub(super) texture: wgpu::Texture,
+    pub(super) view: wgpu::TextureView,
 }
 
 /// Every semantic scene command shares the atlas and vertex format; only its
@@ -132,6 +136,7 @@ pub(crate) struct PreparedGlyphFrame {
     pub(crate) cpu_profile: GlyphCpuProfile,
     pub(super) resource_mutations: ResourceMutationJournal,
     pub(super) atlas_update: PreparedAtlasUpdate,
+    pub(super) dedicated_uploads: DedicatedTextures,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -178,6 +183,7 @@ pub(super) type PreparedRender = (
     ResourceMutationJournal,
     PreparedAtlasUpdate,
     GlyphCpuProfile,
+    DedicatedTextures,
 );
 
 #[derive(Clone, PartialEq, Eq)]
@@ -207,6 +213,7 @@ pub(super) type ResourceMutationJournal = BTreeMap<String, Option<AtlasResource>
 pub(crate) struct AtlasResourceView<'a> {
     pub(super) base: &'a BTreeMap<String, AtlasResource>,
     pub(super) mutations: &'a ResourceMutationJournal,
+    atlas_only: bool,
 }
 
 impl<'a> AtlasResourceView<'a> {
@@ -214,7 +221,16 @@ impl<'a> AtlasResourceView<'a> {
         base: &'a BTreeMap<String, AtlasResource>,
         mutations: &'a ResourceMutationJournal,
     ) -> Self {
-        Self { base, mutations }
+        Self {
+            base,
+            mutations,
+            atlas_only: false,
+        }
+    }
+
+    pub(super) fn atlas_only(mut self) -> Self {
+        self.atlas_only = true;
+        self
     }
 
     pub(super) fn get(&self, resource_id: &str) -> Option<&AtlasResource> {
@@ -222,6 +238,7 @@ impl<'a> AtlasResourceView<'a> {
             Some(resource) => resource.as_ref(),
             None => self.base.get(resource_id),
         }
+        .filter(|resource| !self.atlas_only || !uses_dedicated_texture(resource_id, resource))
     }
 
     pub(super) fn contains_key(&self, resource_id: &str) -> bool {
@@ -229,6 +246,9 @@ impl<'a> AtlasResourceView<'a> {
     }
 
     pub(super) fn len(&self) -> usize {
+        if self.atlas_only {
+            return self.iter().count();
+        }
         self.base.len()
             + self
                 .mutations
@@ -251,6 +271,7 @@ impl<'a> AtlasResourceView<'a> {
                     .iter()
                     .filter_map(|(id, resource)| resource.as_ref().map(|resource| (id, resource))),
             )
+            .filter(|(id, resource)| !self.atlas_only || !uses_dedicated_texture(id, resource))
     }
 
     pub(super) fn values(&self) -> impl Iterator<Item = &AtlasResource> {
@@ -370,6 +391,7 @@ impl<'a> AtlasAllocatorState<'a> {
 pub(crate) struct AtlasPlacementView<'a> {
     pub(super) packed: &'a PackedAtlas,
     pub(super) mutations: Option<&'a AtlasPlacementJournal>,
+    pub(super) dedicated: &'a [(&'a str, &'a DedicatedGpuTexture)],
 }
 
 impl<'a> AtlasPlacementView<'a> {
@@ -377,6 +399,7 @@ impl<'a> AtlasPlacementView<'a> {
         Self {
             packed,
             mutations: None,
+            dedicated: &[],
         }
     }
 
@@ -384,25 +407,64 @@ impl<'a> AtlasPlacementView<'a> {
         Self {
             packed,
             mutations: Some(mutations),
+            dedicated: &[],
         }
     }
 
-    pub(super) fn get(&self, resource_id: &str) -> Option<&AtlasPlacement> {
+    pub(super) fn get(&self, resource_id: &str) -> Option<AtlasPlacement> {
+        if let Ok(index) = self
+            .dedicated
+            .binary_search_by_key(&resource_id, |&(id, _)| id)
+        {
+            let texture = self.dedicated[index].1;
+            return Some(AtlasPlacement {
+                page: self.packed.pages.len() + index,
+                x: 0,
+                y: 0,
+                width: texture.logical_width,
+                height: texture.logical_height,
+            });
+        }
+        self.get_for_quad(resource_id, true)
+    }
+
+    pub(super) fn get_for_quad(
+        &self,
+        resource_id: &str,
+        atlas_only: bool,
+    ) -> Option<AtlasPlacement> {
+        if !atlas_only {
+            return self.get(resource_id);
+        }
         match self
             .mutations
             .and_then(|mutations| mutations.get(resource_id))
         {
-            Some(placement) => placement.as_ref(),
-            None => self.packed.placements.get(resource_id),
+            Some(placement) => *placement,
+            None => self.packed.placements.get(resource_id).copied(),
         }
     }
 
     pub(super) fn width(&self, page: usize) -> u32 {
-        self.packed.pages[page].width
+        self.packed.pages.get(page).map_or_else(
+            || {
+                self.dedicated[page - self.packed.pages.len()]
+                    .1
+                    .logical_width
+            },
+            |page| page.width,
+        )
     }
 
     pub(super) fn height(&self, page: usize) -> u32 {
-        self.packed.pages[page].height
+        self.packed.pages.get(page).map_or_else(
+            || {
+                self.dedicated[page - self.packed.pages.len()]
+                    .1
+                    .logical_height
+            },
+            |page| page.height,
+        )
     }
 }
 
@@ -485,6 +547,7 @@ pub(crate) enum QuadSource<'a> {
     Resource {
         resource_id: Cow<'a, str>,
         source: RectI,
+        atlas_only: bool,
     },
     White,
 }

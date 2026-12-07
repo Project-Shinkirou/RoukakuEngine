@@ -62,8 +62,9 @@ impl CpalAudioStream {
             ));
         }
         let host = match host_id {
-            Some(id) => cpal::host_from_id(id)
-                .map_err(|_| unavailable("audio.open", format!("{backend_name} host is unavailable")))?,
+            Some(id) => cpal::host_from_id(id).map_err(|_| {
+                unavailable("audio.open", format!("{backend_name} host is unavailable"))
+            })?,
             None => cpal::default_host(),
         };
         let device = host.default_output_device().ok_or_else(|| {
@@ -108,9 +109,13 @@ impl CpalAudioStream {
                     "audio output queue capacity overflows",
                 )
             })?;
-        let chunk_capacity = request.max_buffered_frames.div_ceil(request.chunk_frames);
-        let (producer, consumer, _queue_telemetry) =
-            NativeAudioQueue::create(chunk_capacity, chunk_samples, audio_wake.clone())?;
+        let chunk_capacity = NativeAudioQueue::device_chunk_capacity(&request);
+        let (producer, consumer, _queue_telemetry) = NativeAudioQueue::create_interleaved(
+            chunk_capacity,
+            chunk_samples,
+            usize::from(request.channels),
+            audio_wake.clone(),
+        )?;
         let stream_error = Arc::new(AtomicBool::new(false));
         let stream = match supported.sample_format() {
             cpal::SampleFormat::F32 => build_typed_stream::<f32, _>(

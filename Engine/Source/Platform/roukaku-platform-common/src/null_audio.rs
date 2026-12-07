@@ -41,9 +41,10 @@ impl NullAudioDevice {
             .chunk_frames
             .checked_mul(usize::from(request.channels))
             .ok_or_else(|| error("null output chunk overflow"))?;
-        let (producer, mut consumer, _) = NativeAudioQueue::create(
+        let (producer, mut consumer, _) = NativeAudioQueue::create_interleaved(
             request.max_buffered_frames.div_ceil(request.chunk_frames),
             samples,
+            usize::from(request.channels),
             wake.clone(),
         )?;
         let (commands, receiver) = mpsc::sync_channel(1);
