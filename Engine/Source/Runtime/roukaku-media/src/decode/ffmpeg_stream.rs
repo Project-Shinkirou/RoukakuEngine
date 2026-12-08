@@ -360,6 +360,7 @@ impl FfmpegPlaybackDecoder {
             video.decoder.flush();
             video.eof_sent = false;
             video.decoder_drained = false;
+            video.next_frame_pts_us = None;
         }
         self.generation = generation;
         self.next_audio_sequence = 1;

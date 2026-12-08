@@ -10,6 +10,7 @@ pub(super) struct VideoDecoder {
     pub(super) stream_index: usize,
     pub(super) time_base: ffmpeg::Rational,
     pub(super) frame_duration_us: u64,
+    pub(super) next_frame_pts_us: Option<u64>,
     pub(super) decoder: ffmpeg::decoder::Video,
     pub(super) scaler: ffmpeg::software::scaling::Context,
     pub(super) width: u32,
@@ -118,6 +119,7 @@ pub(super) fn create_video_decoder(
         stream_index,
         time_base,
         frame_duration_us,
+        next_frame_pts_us: None,
         decoder,
         scaler,
         width,
@@ -155,13 +157,13 @@ pub(super) fn drain_video(
                         "FFmpeg video dimensions changed during playback",
                     ));
                 }
-                let pts_us = timestamp_us(decoded.timestamp(), video.time_base)?;
-                pts_us.checked_add(video.frame_duration_us).ok_or_else(|| {
-                    decode_error(
-                        "ROUKAKU_FFMPEG_STREAM_TIMESTAMP",
-                        "FFmpeg video frame end timestamp overflowed",
-                    )
-                })?;
+                let pts_us = video_timestamp_us(
+                    decoded.timestamp(),
+                    video.time_base,
+                    video.frame_duration_us,
+                    &mut video.next_frame_pts_us,
+                    eof,
+                )?;
                 if pts_us < seek_floor_us || pts_us >= stream_duration_us {
                     continue;
                 }
@@ -226,6 +228,29 @@ pub(super) fn drain_video(
     Ok(())
 }
 
+fn video_timestamp_us(
+    timestamp: Option<i64>,
+    time_base: ffmpeg::Rational,
+    duration_us: u64,
+    next_pts_us: &mut Option<u64>,
+    draining: bool,
+) -> Result<u64, MediaError> {
+    // Some MPEG program streams leave the final reordered picture without
+    // a timestamp. Only extrapolate during decoder drain and only from the
+    // decoded timeline in the current seek generation.
+    let pts_us = match (timestamp, draining, *next_pts_us) {
+        (None, true, Some(next)) => next,
+        _ => timestamp_us(timestamp, time_base)?,
+    };
+    *next_pts_us = Some(pts_us.checked_add(duration_us).ok_or_else(|| {
+        decode_error(
+            "ROUKAKU_FFMPEG_STREAM_TIMESTAMP",
+            "FFmpeg video frame end timestamp overflowed",
+        )
+    })?);
+    Ok(pts_us)
+}
+
 fn decoded_video_color(frame: &ffmpeg::frame::Video) -> crate::VideoColorMetadata {
     // AVFrame owns these fields for the lifetime of the borrowed decoded frame.
     let raw = unsafe { &*frame.as_ptr() };
@@ -242,6 +267,23 @@ fn decoded_video_color(frame: &ffmpeg::frame::Video) -> crate::VideoColorMetadat
         color.matrix = crate::VideoColorMatrix::Rgb;
     }
     color
+}
+
+#[cfg(test)]
+#[test]
+fn video_timestamp_extrapolates_only_an_anchored_drained_frame() {
+    let mut next = None;
+    let time_base = ffmpeg::Rational(1, 90_000);
+    assert!(video_timestamp_us(None, time_base, 33_366, &mut next, true).is_err());
+    assert_eq!(
+        video_timestamp_us(Some(11_368_450), time_base, 33_366, &mut next, false).unwrap(),
+        126_316_111,
+    );
+    assert!(video_timestamp_us(None, time_base, 33_366, &mut next, false).is_err());
+    assert_eq!(
+        video_timestamp_us(None, time_base, 33_366, &mut next, true).unwrap(),
+        126_349_477,
+    );
 }
 
 fn video_color_codes(matrix: i32, range: i32, transfer: i32) -> crate::VideoColorMetadata {
