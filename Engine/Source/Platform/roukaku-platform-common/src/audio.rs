@@ -52,16 +52,19 @@ impl NativeAudioProducer {
                 "audio output lane has no capacity for the chunk",
             ));
         }
-        let sample_count = samples.len() as u64;
-        self.ready
-            .push(samples)
-            .map_err(|_| queue_overflow("audio output lane changed while submitting"))?;
+        // Reserve the replacement allocation and account for these samples
+        // before the callback can consume and recycle the submitted chunk.
+        let replacement = self
+            .recycled
+            .pop()
+            .map_err(|_| queue_overflow("audio output lane has no recycled allocation"))?;
         self.telemetry
             .queued_samples
-            .fetch_add(sample_count, Ordering::Release);
-        self.recycled
-            .pop()
-            .map_err(|_| queue_overflow("audio output lane has no recycled allocation"))
+            .fetch_add(samples.len() as u64, Ordering::Release);
+        self.ready
+            .push(samples)
+            .expect("the sole producer checked ready queue capacity");
+        Ok(replacement)
     }
 }
 
@@ -446,6 +449,23 @@ fn queue_overflow(message: &'static str) -> PlatformError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn submission_without_a_recycled_chunk_leaves_ready_queue_unchanged() {
+        let (mut producer, mut consumer, telemetry) =
+            NativeAudioQueue::create(1, 2, AudioWakeRegistration::default()).unwrap();
+        producer.try_submit_owned(vec![1.0, 2.0]).unwrap();
+        assert_eq!(consumer.pop_sample(), Some(1.0));
+        assert!(producer.try_submit_owned(vec![3.0, 4.0]).is_err());
+        assert_eq!(consumer.pop_sample(), Some(2.0));
+        assert_eq!(consumer.pop_sample(), None);
+        assert_eq!(telemetry.snapshot().queued_samples, 0);
+
+        producer.try_submit_owned(vec![5.0, 6.0]).unwrap();
+        assert_eq!(consumer.pop_sample(), Some(5.0));
+        assert_eq!(consumer.pop_sample(), Some(6.0));
+        assert_eq!(telemetry.snapshot().consumed_samples, 4);
+    }
 
     #[test]
     fn device_audio_is_bit_exact_before_starvation() {
