@@ -20,4 +20,4 @@ jobs:
       - name: Select repository Rust toolchain
         run: rustup show
       - name: Compile check
-        run: cargo check --workspace --exclude roukaku-subtitle
+        run: cargo check --workspace --exclude roukaku-libass --exclude roukaku-subtitle

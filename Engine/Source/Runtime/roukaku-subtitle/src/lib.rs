@@ -30,6 +30,7 @@ mod color;
 mod ffi;
 
 pub use color::{VideoColorSpace, YcbcrMatrix};
+use roukaku_libass as _;
 use std::{
     ffi::CString,
     fmt,
