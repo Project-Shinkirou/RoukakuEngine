@@ -7,3 +7,6 @@ pub use canvas2d::*;
 pub use filter_graph::*;
 pub use layer2d::*;
 pub use renderer2d::*;
+
+mod frame_pacing;
+pub use frame_pacing::FramePacer;
