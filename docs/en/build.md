@@ -8,7 +8,7 @@ sidebar: { order: 3 }
 
 ## Toolchain and workspaces
 
-`rust-toolchain.toml` selects Rust `1.99.1`, `rustfmt`, `clippy`, and a list of Rust targets. Engine crates use Rust edition 2024 and require Rust 1.99 or newer. That target list installs standard libraries; it is not a runtime support matrix. Install the native C/C++ compiler, linker, CMake, and tools required by the selected dependencies. Windows builds use MSVC.
+`rust-toolchain.toml` selects Rust `stable`, `rustfmt`, `clippy`, and a list of Rust targets. Engine crates use Rust edition 2024 and require Rust 1.99 or newer. That target list installs standard libraries; it is not a runtime support matrix. Install the native C/C++ compiler, linker, CMake, and tools required by the selected dependencies. Windows builds use MSVC.
 
 The root workspace contains Engine, RoukakuVN, Player, CLI, and shared libraries. Editor has its own `Editor/Cargo.toml` and lockfile. Run `cargo xtask` from the repository root, selecting `engine`, `editor`, or `all`. Cargo subprocesses use `--locked`.
 
@@ -191,17 +191,17 @@ export RUSTUP_HOME="$HOME/shinkirou-apple/rustup"
 export CARGO_TARGET_DIR="$HOME/shinkirou-apple/target"
 export PATH="$HOME/shinkirou-apple/tools/bin:$PATH"
 export DOCKER_CONFIG="$HOME/shinkirou-apple/docker"
-rustup toolchain install 1.99.1 --profile minimal
-rustup target add --toolchain 1.99.1 x86_64-apple-darwin aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
-cargo +1.99.1 install --locked --root "$HOME/shinkirou-apple/tools" cross --version 0.2.5
-cargo +1.99.1 install --locked --root "$HOME/shinkirou-apple/tools" apple-codesign --version 0.29.0
+rustup toolchain install stable --profile minimal
+rustup target add --toolchain stable x86_64-apple-darwin aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+cargo +stable install --locked --root "$HOME/shinkirou-apple/tools" cross --version 0.2.5
+cargo +stable install --locked --root "$HOME/shinkirou-apple/tools" apple-codesign --version 0.29.0
 export SHINKI_APPLE_SDK_DIR="$HOME/shinkirou-apple/sdks/macosx.sdk"
 cargo xtask apple-image --target aarch64-apple-darwin
 cargo xtask build --workspace engine --target aarch64-apple-darwin -p roukaku-player --release
 cargo xtask cross --target aarch64-apple-darwin check -- -p roukaku-core
 ```
 
-Build one image per target, switching SDK directories for iOS. Images use Rust 1.99.1, pinned [osxcross](https://github.com/tpoechtrager/osxcross) for macOS, LLVM/LLD for iOS, target-scoped C/C++/CMake tools and static libass from the pinned vcpkg input in `build/cross/`. Host tools keep their Linux compiler. Native licenses are exported to `.work/apple-native/<target>` and reused only for the same image identity. Build JSON includes Cargo's actual `compiler-artifact.executable` paths; packaging takes that path, not a guessed target directory.
+Build one image per target, switching SDK directories for iOS. Images use Rust stable, pinned [osxcross](https://github.com/tpoechtrager/osxcross) for macOS, LLVM/LLD for iOS, target-scoped C/C++/CMake tools and static libass from the pinned vcpkg input in `build/cross/`. Host tools keep their Linux compiler. Native licenses are exported to `.work/apple-native/<target>` and reused only for the same image identity. Build JSON includes Cargo's actual `compiler-artifact.executable` paths; packaging takes that path, not a guessed target directory.
 
 ### Player resources and test bundles
 

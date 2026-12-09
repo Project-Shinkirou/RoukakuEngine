@@ -8,7 +8,7 @@ sidebar: { order: 3 }
 
 ## ツールチェーンと workspace
 
-`rust-toolchain.toml` は Rust `1.99.1` を選択し、`rustfmt`、`clippy`、ターゲット一覧を宣言します。Engine の crate は Rust 2024 edition を使い、Rust 1.99 以降が必要です。ターゲット一覧は Rust 標準ライブラリのインストール用で、プラットフォームの実行サポート表ではありません。ネイティブの C/C++ コンパイラ、リンカー、CMake、および選択したネイティブ依存関係に必要なツールをインストールしてください。Windows では MSVC ツールチェーンを使います。
+`rust-toolchain.toml` は Rust `stable` を選択し、`rustfmt`、`clippy`、ターゲット一覧を宣言します。Engine の crate は Rust 2024 edition を使い、Rust 1.99 以降が必要です。ターゲット一覧は Rust 標準ライブラリのインストール用で、プラットフォームの実行サポート表ではありません。ネイティブの C/C++ コンパイラ、リンカー、CMake、および選択したネイティブ依存関係に必要なツールをインストールしてください。Windows では MSVC ツールチェーンを使います。
 
 ルート workspace には Engine、RoukakuVN、Player、CLI、共有ライブラリが含まれます。Editor は独自の `Editor/Cargo.toml` と lockfile を持ちます。リポジトリのルートで `cargo xtask` を実行し、`engine`、`editor`、`all` のいずれかを選択します。内部で呼び出す Cargo コマンドは `--locked` を使います。
 
@@ -150,17 +150,17 @@ export RUSTUP_HOME="$HOME/shinkirou-apple/rustup"
 export CARGO_TARGET_DIR="$HOME/shinkirou-apple/target"
 export PATH="$HOME/shinkirou-apple/tools/bin:$PATH"
 export DOCKER_CONFIG="$HOME/shinkirou-apple/docker"
-rustup toolchain install 1.99.1 --profile minimal
-rustup target add --toolchain 1.99.1 x86_64-apple-darwin aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
-cargo +1.99.1 install --locked --root "$HOME/shinkirou-apple/tools" cross --version 0.2.5
-cargo +1.99.1 install --locked --root "$HOME/shinkirou-apple/tools" apple-codesign --version 0.29.0
+rustup toolchain install stable --profile minimal
+rustup target add --toolchain stable x86_64-apple-darwin aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+cargo +stable install --locked --root "$HOME/shinkirou-apple/tools" cross --version 0.2.5
+cargo +stable install --locked --root "$HOME/shinkirou-apple/tools" apple-codesign --version 0.29.0
 export SHINKI_APPLE_SDK_DIR="$HOME/shinkirou-apple/sdks/macosx.sdk"
 cargo xtask apple-image --target aarch64-apple-darwin
 cargo xtask build --workspace engine --target aarch64-apple-darwin -p roukaku-player --release
 cargo xtask cross --target aarch64-apple-darwin check -- -p roukaku-core
 ```
 
-イメージはターゲットごとに作成し、iOS をビルドするときは SDK ディレクトリを切り替えます。イメージは Rust 1.99.1 に固定され、macOS には固定 revision の [osxcross](https://github.com/tpoechtrager/osxcross)、iOS には LLVM/LLD を使います。ターゲット専用の C/C++、CMake ツールと、`build/cross/` の固定 vcpkg 入力から作る静的 libass も設定されます。ホスト用ツールは引き続き Linux のコンパイラを使います。ネイティブ依存関係のライセンスは `.work/apple-native/<target>` にエクスポートされ、イメージの識別情報が同じ場合にのみ再利用されます。ビルド JSON には Cargo が実際に返した `compiler-artifact.executable` が含まれ、パッケージ化ではこのパスを使います。target ディレクトリを推測することはありません。
+イメージはターゲットごとに作成し、iOS をビルドするときは SDK ディレクトリを切り替えます。イメージは Rust stable に追従し、macOS には固定 revision の [osxcross](https://github.com/tpoechtrager/osxcross)、iOS には LLVM/LLD を使います。ターゲット専用の C/C++、CMake ツールと、`build/cross/` の固定 vcpkg 入力から作る静的 libass も設定されます。ホスト用ツールは引き続き Linux のコンパイラを使います。ネイティブ依存関係のライセンスは `.work/apple-native/<target>` にエクスポートされ、イメージの識別情報が同じ場合にのみ再利用されます。ビルド JSON には Cargo が実際に返した `compiler-artifact.executable` が含まれ、パッケージ化ではこのパスを使います。target ディレクトリを推測することはありません。
 
 ### Player のリソースとテスト用パッケージ
 

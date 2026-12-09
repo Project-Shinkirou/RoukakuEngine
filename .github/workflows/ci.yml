@@ -18,6 +18,8 @@ jobs:
         with:
           lfs: true
       - name: Select repository Rust toolchain
-        run: rustup show
+        run: |
+          rustup update stable --no-self-update
+          rustup show
       - name: Compile check
         run: cargo check --workspace --exclude roukaku-libass --exclude roukaku-subtitle

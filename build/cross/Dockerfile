@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.28.0
 # SDK input is a BuildKit local named context, never an unofficial download.
-FROM rust:1.99.1-trixie
+FROM rust:1-trixie
 ARG TARGET
 ARG SDK_VERSION
 ARG OSXCROSS_REV=27d21e4977c9751d01199c7a226a6faf494c3dd9

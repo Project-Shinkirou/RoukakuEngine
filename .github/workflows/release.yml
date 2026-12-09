@@ -37,7 +37,9 @@ jobs:
         with:
           lfs: true
       - name: Select repository Rust toolchain
-        run: rustup show
+        run: |
+          rustup update stable --no-self-update
+          rustup show
       - name: Install Linux build prerequisites
         if: runner.os == 'Linux'
         run: |
@@ -71,7 +73,9 @@ jobs:
         with:
           lfs: true
       - name: Select repository Rust toolchain
-        run: rustup show
+        run: |
+          rustup update stable --no-self-update
+          rustup show
       - uses: actions/download-artifact@v8.0.2
         with:
           pattern: roukaku-*
