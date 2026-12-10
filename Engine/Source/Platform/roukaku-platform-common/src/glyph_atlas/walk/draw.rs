@@ -223,7 +223,10 @@ impl<'a> WalkedScene<'a> {
                     || !self.run_ids.insert(id)
                     || !opacity.is_finite()
                     || !(0.0..=1.0).contains(opacity)
-                    || !matches!(blend, BlendMode::Alpha | BlendMode::Screen)
+                    || !matches!(
+                        blend,
+                        BlendMode::Alpha | BlendMode::Opaque | BlendMode::Screen
+                    )
                     || vertices.is_empty()
                     || indices.is_empty()
                     || indices.len() % 3 != 0
