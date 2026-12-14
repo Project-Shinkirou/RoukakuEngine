@@ -20,6 +20,7 @@ env:
 jobs:
   build:
     strategy:
+      max-parallel: 2
       fail-fast: false
       matrix:
         include:
