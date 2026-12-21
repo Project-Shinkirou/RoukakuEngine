@@ -4,8 +4,8 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread::{self, JoinHandle},
-    time::Instant,
 };
+use web_time::Instant;
 
 use kira::backend::{Backend, Renderer};
 use roukaku_platform::{AudioOutputLane, PlatformError};

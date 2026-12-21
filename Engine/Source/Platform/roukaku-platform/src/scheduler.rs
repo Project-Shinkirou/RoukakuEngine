@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 /// Maximum number of fixed steps that a real-time host may consume while
 /// catching up after a wakeup. Remaining debt stays on the original timeline
@@ -94,6 +94,19 @@ impl FixedDeadlineScheduler {
         now >= self.next_deadline
     }
 
+    /// Advance from host time elapsed since the first pump, excluding pauses.
+    /// The host owns the epoch. Never mix absolute browser timestamps with elapsed time.
+    pub fn consume_elapsed(
+        &mut self,
+        elapsed: Duration,
+    ) -> Result<Option<FixedDeadlineDue>, &'static str> {
+        let now = self
+            .origin
+            .checked_add(elapsed)
+            .ok_or("ROUKAKU_FIXED_DEADLINE_TIME_OVERFLOW")?;
+        self.consume_due(now)
+    }
+
     /// Consume a bounded batch of due fixed steps without rebasing the timeline.
     /// The caller must execute the returned consecutive steps in order.
     pub fn consume_due(&mut self, now: Instant) -> Result<Option<FixedDeadlineDue>, &'static str> {
@@ -134,6 +147,26 @@ impl FixedDeadlineScheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_pumps_preserve_debt_and_do_not_repeat_completed_steps() {
+        let step = Duration::from_millis(10);
+        let mut scheduler = FixedDeadlineScheduler::new(step).unwrap();
+        assert_eq!(
+            scheduler
+                .consume_elapsed(Duration::ZERO)
+                .unwrap()
+                .unwrap()
+                .first_step,
+            1
+        );
+        assert!(scheduler.consume_elapsed(step / 2).unwrap().is_none());
+        let due = scheduler.consume_elapsed(step * 6).unwrap().unwrap();
+        assert_eq!((due.first_step, due.steps), (2, MAX_FIXED_CATCH_UP_STEPS));
+        let debt = scheduler.consume_elapsed(step * 6).unwrap().unwrap();
+        assert_eq!((debt.first_step, debt.steps), (6, 2));
+        assert!(scheduler.consume_elapsed(step * 6).unwrap().is_none());
+    }
 
     #[test]
     fn uses_absolute_deadlines_without_drift() {

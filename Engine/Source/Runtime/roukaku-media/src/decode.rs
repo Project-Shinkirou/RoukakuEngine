@@ -74,9 +74,5 @@ use decode_provider_registry::decode_error;
 mod windows_media_foundation_decode_provider;
 #[cfg(feature = "ffmpeg-vcpkg")]
 pub use windows_media_foundation_decode_provider::FfmpegDecodeProvider;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub use windows_media_foundation_decode_provider::WebCodecsDecodeProvider;
-#[cfg(target_arch = "wasm32")]
-use windows_media_foundation_decode_provider::next_webcodecs_token;
-#[cfg(target_arch = "wasm32")]
-use windows_media_foundation_decode_provider::webcodecs_available;
