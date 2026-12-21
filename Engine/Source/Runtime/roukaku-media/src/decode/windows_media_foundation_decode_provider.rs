@@ -1,4 +1,8 @@
-#[cfg(any(windows, target_arch = "wasm32", feature = "ffmpeg-vcpkg"))]
+#[cfg(any(
+    windows,
+    all(target_arch = "wasm32", target_os = "unknown"),
+    feature = "ffmpeg-vcpkg"
+))]
 use super::*;
 
 #[cfg(windows)]
@@ -51,11 +55,11 @@ impl DecodeProvider for WindowsMediaFoundationDecodeProvider {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 #[derive(Debug, Clone, Default)]
 pub struct WebCodecsDecodeProvider;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 impl WebCodecsDecodeProvider {
     pub fn probe() -> Result<Self, MediaError> {
         if webcodecs_available() {
@@ -93,7 +97,7 @@ impl WebCodecsDecodeProvider {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 impl DecodeProvider for WebCodecsDecodeProvider {
     fn capability(&self) -> DecodeCapability {
         WebCodecsDecodeProvider::capability(self)
@@ -134,7 +138,7 @@ impl DecodeProvider for WebCodecsDecodeProvider {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub(super) fn next_webcodecs_token() -> Result<String, MediaError> {
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -152,7 +156,7 @@ pub(super) fn next_webcodecs_token() -> Result<String, MediaError> {
     Ok(format!("webcodecs:{token}"))
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub(super) fn webcodecs_available() -> bool {
     use js_sys::Reflect;
     use wasm_bindgen::JsValue;

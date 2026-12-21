@@ -10,6 +10,7 @@ platform-test-driver = []
 
 [dependencies]
 tracing.workspace = true
+web-time.workspace = true
 roukaku-core = { path = "../../Runtime/roukaku-core" }
 roukaku-byte-source = { path = "../../Runtime/roukaku-byte-source" }
 roukaku-media-core = { path = "../../Runtime/roukaku-media-core" }

@@ -4838,6 +4838,7 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "tracing",
+ "web-time",
 ]
 
 [[package]]
@@ -5140,6 +5141,7 @@ name = "roukaku-package"
 version = "0.1.0"
 dependencies = [
  "aes-gcm-siv",
+ "getrandom 0.4.3",
  "hkdf",
  "postcard",
  "roukaku-asset",
@@ -5178,6 +5180,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "web-time",
 ]
 
 [[package]]
@@ -5590,6 +5593,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "web-time",
 ]
 
 [[package]]

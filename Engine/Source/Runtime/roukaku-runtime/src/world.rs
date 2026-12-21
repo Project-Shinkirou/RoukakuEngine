@@ -1,9 +1,7 @@
 mod tasks;
 
-use std::{
-    collections::{BTreeMap, VecDeque},
-    time::Instant,
-};
+use std::collections::{BTreeMap, VecDeque};
+use web_time::Instant;
 
 use roukaku_core::{
     Diagnostic, SchemaId, SchemaMigrationRegistry, SchemaVersion, StableId, StableIdGenerator,

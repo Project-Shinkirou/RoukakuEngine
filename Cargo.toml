@@ -174,6 +174,7 @@ wasm-bindgen-futures = "0.4"
 wasm-bindgen-test = "0.3"
 wasmparser = "0.262"
 web-sys = "0.3"
+web-time = "1.1"
 windows = { version = "0.62", default-features = false }
 winit = { version = "0.30", default-features = false }
 wgpu = { version = "30.0", features = ["static-dxc"] }
