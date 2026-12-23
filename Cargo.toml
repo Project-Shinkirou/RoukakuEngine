@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "Engine/Source/Runtime/roukaku-legacy-media",
     "Engine/Source/Runtime/roukaku-core",
     "Engine/Source/Runtime/roukaku-package",
     "Engine/Source/Runtime/roukaku-asset",

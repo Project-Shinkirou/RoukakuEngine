@@ -1,0 +1,5 @@
+[package]
+name = "roukaku-legacy-media"
+edition.workspace = true
+version.workspace = true
+publish = false

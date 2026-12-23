@@ -5068,6 +5068,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "roukaku-legacy-media"
+version = "0.1.0"
+
+[[package]]
 name = "roukaku-libass"
 version = "0.1.0"
 dependencies = [
