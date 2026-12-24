@@ -81,6 +81,7 @@ impl<'a> WalkedScene<'a> {
                     &mut self.quad_runs,
                     &mut self.draw_runs,
                     DrawRun {
+                        sampling: None,
                         pixel_mask: self.pixel_masks.last().copied().unwrap_or(u64::MAX),
                         compositing: self.default_compositing,
                         blend: *blend,
@@ -105,6 +106,15 @@ impl<'a> WalkedScene<'a> {
                 destination,
                 opacity,
                 blend,
+            }
+            | SceneCommand::SampledSprite {
+                id,
+                texture_id,
+                source,
+                destination,
+                opacity,
+                blend,
+                ..
             } => {
                 if id.is_empty()
                     || id.len() > 256
@@ -126,6 +136,14 @@ impl<'a> WalkedScene<'a> {
                     &mut self.quad_runs,
                     &mut self.draw_runs,
                     DrawRun {
+                        sampling: match command {
+                            SceneCommand::SampledSprite {
+                                texture_filter,
+                                clamp_to_source,
+                                ..
+                            } => Some((*texture_filter, *clamp_to_source)),
+                            _ => None,
+                        },
                         pixel_mask: self.pixel_masks.last().copied().unwrap_or(u64::MAX),
                         compositing: self.default_compositing,
                         blend: *blend,
@@ -183,6 +201,7 @@ impl<'a> WalkedScene<'a> {
                     &mut self.quad_runs,
                     &mut self.draw_runs,
                     DrawRun {
+                        sampling: None,
                         pixel_mask: self.pixel_masks.last().copied().unwrap_or(u64::MAX),
                         compositing: self.default_compositing,
                         blend: BlendMode::Alpha,
@@ -378,6 +397,7 @@ impl<'a> WalkedScene<'a> {
                     &mut self.quad_runs,
                     &mut self.draw_runs,
                     DrawRun {
+                        sampling: None,
                         pixel_mask: self.pixel_masks.last().copied().unwrap_or(u64::MAX),
                         compositing: self.default_compositing,
                         blend: BlendMode::Alpha,
@@ -442,6 +462,7 @@ impl<'a> WalkedScene<'a> {
                     &mut self.quad_runs,
                     &mut self.draw_runs,
                     DrawRun {
+                        sampling: None,
                         pixel_mask: self.pixel_masks.last().copied().unwrap_or(u64::MAX),
                         compositing: self.default_compositing,
                         blend: *blend,
@@ -496,6 +517,7 @@ impl<'a> WalkedScene<'a> {
                     &mut self.quad_runs,
                     &mut self.draw_runs,
                     DrawRun {
+                        sampling: None,
                         pixel_mask: self.pixel_masks.last().copied().unwrap_or(u64::MAX),
                         compositing: self.default_compositing,
                         blend: BlendMode::Alpha,
@@ -552,6 +574,7 @@ impl<'a> WalkedScene<'a> {
                     &mut self.quad_runs,
                     &mut self.draw_runs,
                     DrawRun {
+                        sampling: None,
                         pixel_mask: self.pixel_masks.last().copied().unwrap_or(u64::MAX),
                         compositing: self.default_compositing,
                         blend: *blend,

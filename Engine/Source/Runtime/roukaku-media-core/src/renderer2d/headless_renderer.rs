@@ -127,6 +127,12 @@ impl HeadlessRenderer {
                     source,
                     opacity,
                     ..
+                }
+                | DrawCommand::SampledSprite {
+                    texture_id,
+                    source,
+                    opacity,
+                    ..
                 } => {
                     validate_opacity(*opacity)?;
                     let dimensions = retained_texture_dimensions(

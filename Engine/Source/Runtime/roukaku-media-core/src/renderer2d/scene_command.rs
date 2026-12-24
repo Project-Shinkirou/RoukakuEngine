@@ -29,6 +29,17 @@ pub enum SceneCommand {
         opacity: f32,
         blend: BlendMode,
     },
+    /// Per-draw filtering. Clamp bounds refer to texel centers inside the source rectangle.
+    SampledSprite {
+        texture_filter: TextureFilter2D,
+        clamp_to_source: bool,
+        id: String,
+        texture_id: String,
+        source: Option<RectI>,
+        destination: RectI,
+        opacity: f32,
+        blend: BlendMode,
+    },
     /// Crossfade between two textures by lerp-ing straight-alpha samples in
     /// premultiplied space. Unlike two alpha-over sprites, the midpoint gives
     /// equal weight to opaque colors from both sources.

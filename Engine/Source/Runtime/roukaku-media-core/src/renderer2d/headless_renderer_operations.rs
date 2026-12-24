@@ -63,6 +63,14 @@ impl Renderer2D for HeadlessRenderer {
                     opacity,
                     blend,
                     ..
+                }
+                | DrawCommand::SampledSprite {
+                    texture_id,
+                    source,
+                    destination,
+                    opacity,
+                    blend,
+                    ..
                 } => {
                     let frame = capture_texture(&self.textures, &texture_changes, texture_id)
                         .ok_or_else(|| {
@@ -70,6 +78,27 @@ impl Renderer2D for HeadlessRenderer {
                                 "ROUKAKU_MEDIA_RESOURCE_UNKNOWN: sprite texture is not uploaded",
                             )
                         })?;
+                    if let DrawCommand::SampledSprite {
+                        texture_filter,
+                        clamp_to_source,
+                        ..
+                    } = command
+                    {
+                        super::validate_texture_metadata::draw_sampled_texture(
+                            &mut bytes,
+                            width,
+                            height,
+                            *clips.last().expect("clip stack is initialized"),
+                            current_transform(camera, &transforms),
+                            *destination,
+                            frame,
+                            *opacity * opacities.last().copied().unwrap_or(1.0),
+                            *blend,
+                            *texture_filter,
+                            source.map(|rect| (rect, *clamp_to_source)),
+                        )?;
+                        continue;
+                    }
                     let cropped;
                     let frame = if let Some(source) = source {
                         cropped = crop_texture(frame, *source)?;

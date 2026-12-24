@@ -247,7 +247,13 @@ pub(super) fn validate_scene_frame(
                     ));
                 }
             }
-            SceneCommand::Sprite {
+            SceneCommand::SampledSprite {
+                source,
+                destination,
+                opacity,
+                ..
+            }
+            | SceneCommand::Sprite {
                 source,
                 destination,
                 opacity,

@@ -20,7 +20,12 @@ pub(crate) fn build_vertices(
                     Some(params) => BatchPipeline::Mask(params.mode),
                     None => BatchPipeline::Blend(run.blend),
                 };
-                (run.clip, TextureFilter2D::Linear, run.compositing, pipeline)
+                (
+                    run.clip,
+                    run.sampling.map_or(TextureFilter2D::Linear, |s| s.0),
+                    run.compositing,
+                    pipeline,
+                )
             }
             DrawPrimitive::Mesh(run) => (
                 run.clip,
@@ -179,6 +184,11 @@ pub(crate) fn build_vertices(
                             (u, v, u, v)
                         }
                     };
+                    let bounds = if run.sampling.is_some_and(|(_, clamp)| clamp) {
+                        [u0, v0, u1, v1]
+                    } else {
+                        [0.0; 4]
+                    };
                     let uv = match rotated {
                         0 => [(u0, v0), (u1, v0), (u1, v1), (u0, v1)],
                         1 => [(u0, v1), (u0, v0), (u1, v0), (u1, v1)],
@@ -207,6 +217,7 @@ pub(crate) fn build_vertices(
                             pixel_mask,
                             [mu, mv],
                             mask_params.map_or(0.0, |params| params.phase),
+                            bounds,
                         );
                     }
                     batch.vertex_count = batch
@@ -262,6 +273,7 @@ pub(crate) fn build_vertices(
                         pixel_mask,
                         [0.0, 0.0],
                         0.0,
+                        [0.0; 4],
                     );
                     batch.vertex_count = batch
                         .vertex_count
@@ -348,6 +360,7 @@ pub(crate) fn push_vertex(
     pixel_mask: u64,
     mask_uv: [f32; 2],
     phase: f32,
+    bounds: [f32; 4],
 ) {
     let ndc_x = x / width as f32 * 2.0 - 1.0;
     let ndc_y = 1.0 - y / height as f32 * 2.0;
@@ -359,6 +372,9 @@ pub(crate) fn push_vertex(
     bytes.extend_from_slice(&mask_uv[0].to_ne_bytes());
     bytes.extend_from_slice(&mask_uv[1].to_ne_bytes());
     bytes.extend_from_slice(&phase.to_ne_bytes());
+    for value in bounds {
+        bytes.extend_from_slice(&value.to_ne_bytes());
+    }
 }
 
 pub(crate) fn intersect_clip(

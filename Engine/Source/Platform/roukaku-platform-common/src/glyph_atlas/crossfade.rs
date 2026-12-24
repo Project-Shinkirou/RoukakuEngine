@@ -22,7 +22,7 @@ pub(crate) struct CrossfadeRun<'a> {
 /// the CPU rasterizer.
 const CORNERS: [usize; 6] = [0, 1, 2, 2, 1, 3];
 
-/// Writes six vertices in the shared 52-byte layout: `uv` addresses the
+/// Writes six vertices in the shared 68-byte layout: `uv` addresses the
 /// previous texture, `mask_uv` the current texture, `phase` carries progress
 /// and the color is opacity-scaled premultiplied white. Returns the atlas
 /// pages of the previous and current textures.
@@ -54,6 +54,7 @@ pub(super) fn push_crossfade_vertices(
             run.pixel_mask,
             current[corner],
             run.progress,
+            [0.0; 4],
         );
     }
     Ok([previous_page, current_page])

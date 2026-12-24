@@ -117,6 +117,34 @@ pub(super) fn draw_texture(
     opacity: f32,
     blend: BlendMode,
 ) -> Result<(), MediaError> {
+    draw_sampled_texture(
+        target,
+        target_width,
+        target_height,
+        clip,
+        transform,
+        destination,
+        frame,
+        opacity,
+        blend,
+        TextureFilter2D::Nearest,
+        None,
+    )
+}
+
+pub(super) fn draw_sampled_texture(
+    target: &mut [u8],
+    target_width: usize,
+    target_height: usize,
+    clip: RectI,
+    transform: Transform2D,
+    destination: RectI,
+    frame: &TextureFrame,
+    opacity: f32,
+    blend: BlendMode,
+    filter: TextureFilter2D,
+    crop: Option<(RectI, bool)>,
+) -> Result<(), MediaError> {
     validate_opacity(opacity)?;
     if destination.width == 0 || destination.height == 0 {
         return Err(MediaError::message(
@@ -147,15 +175,33 @@ pub(super) fn draw_texture(
             {
                 continue;
             }
-            let sx = ((dx / destination.width as f32) * frame.width as f32).floor() as usize;
-            let sy = ((dy / destination.height as f32) * frame.height as f32).floor() as usize;
-            let source_offset = (sy.min(frame.height as usize - 1) * frame.width as usize
-                + sx.min(frame.width as usize - 1))
-                * 4;
+            let (region, clamp) =
+                crop.unwrap_or((RectI::new(0, 0, frame.width, frame.height), true));
+            let axis = |pos: f32, start: i32, size: u32, limit: u32| {
+                let v = start as f32 + pos * size as f32 - 0.5;
+                if clamp {
+                    v.clamp(start as f32, start as f32 + size as f32 - 1.0)
+                } else {
+                    v.clamp(0.0, limit as f32 - 1.0)
+                }
+            };
+            let u = axis(
+                dx / destination.width as f32,
+                region.x,
+                region.width,
+                frame.width,
+            );
+            let v = axis(
+                dy / destination.height as f32,
+                region.y,
+                region.height,
+                frame.height,
+            );
+            let rgba = sample_texels(frame, u, v, filter);
             let target_offset = (y * target_width + x) * 4;
             blend_pixel(
                 &mut target[target_offset..target_offset + 4],
-                &frame.rgba8[source_offset..source_offset + 4],
+                &rgba,
                 opacity,
                 blend,
             );
@@ -386,6 +432,10 @@ pub(super) fn sample_texture(
 ) -> [u8; 4] {
     let u = uv[0].clamp(0.0, 1.0) * frame.width.saturating_sub(1) as f32;
     let v = uv[1].clamp(0.0, 1.0) * frame.height.saturating_sub(1) as f32;
+    sample_texels(frame, u, v, texture_filter)
+}
+
+fn sample_texels(frame: &TextureFrame, u: f32, v: f32, texture_filter: TextureFilter2D) -> [u8; 4] {
     if texture_filter == TextureFilter2D::Nearest {
         return texture_pixel(frame, u.round() as usize, v.round() as usize);
     }

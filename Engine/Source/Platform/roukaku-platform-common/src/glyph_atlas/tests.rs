@@ -421,7 +421,7 @@ fn atlas_view_routes_only_large_retained_color_textures_outside_the_atlas() {
 fn dedicated_updates_and_external_overrides_render_in_logical_coordinates() {
     use super::{RectI, SceneCommand, SceneFrame, WgpuGlyphAtlasRenderer};
     use crate::WgpuSharedSceneRenderer;
-    use roukaku_media_core::BlendMode;
+    use roukaku_media_core::{BlendMode, TextureFilter2D};
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
@@ -485,6 +485,47 @@ fn dedicated_updates_and_external_overrides_render_in_logical_coordinates() {
         let mapped = buffer.slice(..).get_mapped_range().unwrap();
         <[u8; 4]>::try_from(&mapped[..]).unwrap()
     };
+    // Read the first destination pixel of a two-pixel red/blue atlas.
+    // The neighbor must contribute only to the unclamped linear draw.
+    for (filter, clamp, crop, expect_red) in [
+        (TextureFilter2D::Nearest, false, 1, true),
+        (TextureFilter2D::Linear, false, 1, false),
+        (TextureFilter2D::Linear, true, 1, true),
+        (TextureFilter2D::Nearest, true, 2, true),
+        (TextureFilter2D::Linear, true, 2, false),
+    ] {
+        let mut test_renderer = WgpuGlyphAtlasRenderer::new(&device);
+        let sample = SceneCommand::SampledSprite {
+            id: "draw".into(),
+            texture_id: "pair".into(),
+            source: Some(RectI::new(0, 0, crop, 1)),
+            destination: RectI::new(-1, 0, if crop == 1 { 2 } else { 4 }, 1),
+            opacity: 1.,
+            blend: BlendMode::Opaque,
+            texture_filter: filter,
+            clamp_to_source: clamp,
+        };
+        let prepared = test_renderer
+            .render(
+                &device,
+                &queue,
+                &scene(vec![
+                    SceneCommand::UploadTexture {
+                        resource_id: "pair".into(),
+                        frame: TextureFrame::from_vec(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255])
+                            .unwrap(),
+                    },
+                    sample,
+                ]),
+            )
+            .unwrap();
+        let pixel = read_pixel(&test_renderer.commit(prepared));
+        if expect_red {
+            assert_eq!(pixel, [255, 0, 0, 255]);
+        } else {
+            assert!(pixel[0] > 0 && pixel[2] > 0, "{pixel:?}");
+        }
+    }
     let empty = renderer.render(&device, &queue, &scene(vec![])).unwrap();
     renderer.commit(empty);
     let patch = |rgba: [u8; 4]| SceneCommand::UpdateTextureRegion {

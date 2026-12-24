@@ -311,7 +311,8 @@ pub(in super::super) fn missing_texture(asset_id: &str) -> NativeVnHostError {
 pub(in super::super) fn scene_texture_ids(draw: &[SceneCommand]) -> BTreeSet<String> {
     draw.iter()
         .filter_map(|command| match command {
-            SceneCommand::Sprite { texture_id, .. } => Some(texture_id.clone()),
+            SceneCommand::Sprite { texture_id, .. }
+            | SceneCommand::SampledSprite { texture_id, .. } => Some(texture_id.clone()),
             _ => None,
         })
         .collect()

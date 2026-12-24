@@ -27,7 +27,7 @@ pub(super) const ATLAS_STAGING_RING_SIZE: usize = 1;
 
 pub(super) const ATLAS_STAGING_CHUNK_BYTES: u64 = 4 * 1024 * 1024;
 
-pub(super) const VERTEX_STRIDE: wgpu::BufferAddress = 52;
+pub(super) const VERTEX_STRIDE: wgpu::BufferAddress = 68;
 
 pub(crate) struct WgpuGlyphAtlasRenderer {
     pub(super) resources: BTreeMap<String, AtlasResource>,
@@ -560,6 +560,7 @@ pub(crate) struct DrawQuad<'a> {
 }
 
 pub(crate) struct DrawRun<'a> {
+    pub(super) sampling: Option<(TextureFilter2D, bool)>,
     pub(super) pixel_mask: u64,
     // Classic text runs regularly contain more than eight glyphs. Keeping the
     // expected bounded run inline avoids a per-frame growth allocation while

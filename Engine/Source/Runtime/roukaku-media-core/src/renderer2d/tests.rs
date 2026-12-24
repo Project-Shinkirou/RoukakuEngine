@@ -55,6 +55,36 @@ fn upload(resource_id: &str, rgba: [u8; 4]) -> SceneCommand {
 }
 
 #[test]
+fn sprite_filtering_clamps_to_crop_without_changing_the_texture() {
+    let mut renderer = cpu_renderer(3, 1);
+    let draw = |id: &str, x, texture_filter, clamp_to_source| SceneCommand::SampledSprite {
+        id: id.into(),
+        texture_id: "pair".into(),
+        source: Some(RectI::new(0, 0, 1, 1)),
+        destination: RectI::new(x, 0, 2, 1),
+        opacity: 1.0,
+        blend: BlendMode::Opaque,
+        texture_filter,
+        clamp_to_source,
+    };
+    let frame = renderer
+        .capture_frame(&[
+            SceneCommand::UploadTexture {
+                resource_id: "pair".into(),
+                frame: TextureFrame::from_vec(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap(),
+            },
+            draw("linear", 1, TextureFilter2D::Linear, false),
+            draw("clamp", 0, TextureFilter2D::Linear, true),
+            draw("nearest", -1, TextureFilter2D::Nearest, false),
+        ])
+        .unwrap();
+    assert_eq!(
+        &frame.bytes[..],
+        &[255, 0, 0, 255, 255, 0, 0, 255, 191, 0, 64, 255]
+    );
+}
+
+#[test]
 fn screen_rgb_ignores_source_coverage_and_keeps_target_alpha() {
     let mut renderer = cpu_renderer(1, 1);
     for alpha in [0, 64, 255] {

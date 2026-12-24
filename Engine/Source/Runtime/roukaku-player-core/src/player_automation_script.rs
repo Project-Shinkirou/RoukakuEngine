@@ -313,7 +313,7 @@ pub fn evidence_scene_command_hash(
             SceneCommand::UpdateTextureRegion { rgba8, .. } => (1, Some(rgba8)),
             SceneCommand::UploadGlyph { glyph, .. } => (2, Some(&glyph.pixels)),
             SceneCommand::ReleaseResource { .. } => (3, None),
-            SceneCommand::Sprite { .. } => (4, None),
+            SceneCommand::Sprite { .. } | SceneCommand::SampledSprite { .. } => (4, None),
             SceneCommand::GlyphRun { .. } => (5, None),
             SceneCommand::Mesh2D { .. } => (6, None),
             SceneCommand::MeshBatch2D { .. } => (20, None),

@@ -4,7 +4,7 @@ use roukaku_platform::{PlatformError, PlatformErrorCode};
 
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Uint32x2, 4 => Float32x2, 5 => Float32];
+const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Uint32x2, 4 => Float32x2, 5 => Float32, 6 => Float32x4];
 
 const PROJECTIVE_VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Float32x4, 3 => Uint32x2];
@@ -388,6 +388,7 @@ struct VertexInput {
     // unused (zero) for regular quads and meshes.
     @location(4) mask_uv: vec2<f32>,
     @location(5) phase: f32,
+    @location(6) bounds: vec4<f32>,
 };
 // Homogeneous clip-space position; the rasterizer divides by w, so UV and
 // color interpolate perspective-correctly.
@@ -404,6 +405,7 @@ struct VertexOutput {
     @location(2) @interpolate(flat) pixel_mask: vec2<u32>,
     @location(3) mask_uv: vec2<f32>,
     @location(4) @interpolate(flat) phase: f32,
+    @location(5) @interpolate(flat) bounds: vec4<f32>,
 };
 @group(0) @binding(0) var atlas: texture_2d<f32>;
 @group(0) @binding(1) var atlas_sampler: sampler;
@@ -420,6 +422,7 @@ struct VertexOutput {
     output.pixel_mask = input.pixel_mask;
     output.mask_uv = input.mask_uv;
     output.phase = input.phase;
+    output.bounds = input.bounds;
     return output;
 }
 @vertex fn vs_projective(input: ProjectiveVertexInput) -> VertexOutput {
@@ -430,10 +433,17 @@ struct VertexOutput {
     output.pixel_mask = input.pixel_mask;
     output.mask_uv = vec2<f32>(0.0);
     output.phase = 0.0;
+    output.bounds = vec4<f32>(0.0);
     return output;
 }
 fn masked_sample(input: VertexOutput) -> vec4<f32> {
-    let sample = textureSample(atlas, atlas_sampler, input.uv);
+    // Derive centers from physical texels, including external upscaled images.
+    let half_texel = vec2<f32>(0.5) / vec2<f32>(textureDimensions(atlas));
+    let center = (input.bounds.xy + input.bounds.zw) * 0.5;
+    let lo = min(input.bounds.xy + half_texel, center);
+    let hi = max(input.bounds.zw - half_texel, center);
+    let uv = select(input.uv, clamp(input.uv, lo, hi), input.bounds.z > 0.0);
+    let sample = textureSample(atlas, atlas_sampler, uv);
     let pixel = vec2<u32>(input.position.xy) % vec2<u32>(8u);
     let bit = 63u - (pixel.y * 8u + pixel.x);
     if ((input.pixel_mask[bit / 32u] >> (bit % 32u)) & 1u) == 0u {

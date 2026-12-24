@@ -269,6 +269,7 @@ pub(in super::super) fn namespace_transition_scene_draw(
     for command in &mut namespaced {
         let id = match command {
             SceneCommand::Sprite { id, .. }
+            | SceneCommand::SampledSprite { id, .. }
             | SceneCommand::GlyphRun { id, .. }
             | SceneCommand::Mesh2D { id, .. }
             | SceneCommand::Rect { id, .. }
